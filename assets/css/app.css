@@ -251,3 +251,46 @@ body { font-size: 16px; }
 .tbl th { text-align: left; background: var(--black); color: #fff; font-family: var(--head); font-weight: 500; font-size: 13px; letter-spacing: .5px; text-transform: uppercase; padding: 8px 10px; white-space: nowrap; }
 .tbl td { padding: 8px 10px; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
 .tbl tbody tr:hover td { background: #FAFAFA; }
+
+/* ---------- Dock TV (flight board) ---------- */
+body.tv-mode { background: #05111D; overflow: hidden; }
+body.tv-mode .utility, body.tv-mode .brandbar, body.tv-mode .nav, body.tv-mode .footer, body.tv-mode .offline { display: none !important; }
+body.tv-mode #app { max-width: none; padding: 0; margin: 0; }
+.tv { height: 100vh; display: flex; flex-direction: column; color: #EAF2F8; font-family: var(--head); padding: 1.2vh 1.4vw; gap: 1.2vh; }
+.tv-top { display: flex; align-items: center; gap: 2vw; border-bottom: 4px solid var(--teal); padding-bottom: 1vh; position: relative; }
+.tv-brand { display: flex; align-items: center; gap: 1vw; }
+.tv-brand img { height: 6vh; width: 6vh; border-radius: 50%; background: #fff; padding: 3px; }
+.tv-t1 { font-size: 1.6vh; letter-spacing: .3em; text-transform: uppercase; color: var(--teal); }
+.tv-t2 { font-size: 3.6vh; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.tv-mid { flex: 1; text-align: center; font-size: 3.2vh; text-transform: uppercase; letter-spacing: .08em; }
+.tv-right { text-align: right; }
+.tv-clock { font-size: 5vh; font-weight: 700; line-height: 1; color: #FFD34D; }
+.tv-wx { font-family: var(--body); font-size: 1.7vh; color: #A9BCCD; margin-top: .4vh; }
+.tv-fs { background: none; border: 1px solid #2A4459; color: #6F879B; font-size: 1.4vh; cursor: pointer; margin-left: 1vw; padding: 2px 8px; }
+.tv-cols { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1.4vw; min-height: 0; }
+.tv-col { display: flex; flex-direction: column; min-height: 0; background: #0A1E30; border-top: 6px solid var(--teal); }
+.tv-col.out { border-top-color: #E39400; }
+.tv-h { display: flex; justify-content: space-between; align-items: baseline; padding: 1vh 1vw; font-size: 3.4vh; text-transform: uppercase; letter-spacing: .08em; background: #0D2E4A; }
+.tv-h b { font-size: 2.2vh; font-weight: 500; color: #A9BCCD; letter-spacing: .03em; }
+.tv-rows { flex: 1; overflow: hidden; }
+.tv-row { display: grid; grid-template-columns: 8.5vw 1fr 4vw 13vw; align-items: center; gap: .8vw; height: 58px; padding: 0 1vw; border-bottom: 1px solid #16324A; }
+.tv-row:nth-child(even) { background: #0C2438; }
+.tv-time { font-size: 3vh; font-weight: 600; color: #FFD34D; white-space: nowrap; }
+.tv-main { min-width: 0; }
+.tv-car { line-height: 1.15; font-size: 2.6vh; font-weight: 600; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-sub { line-height: 1.3; margin-top: 2px; font-family: var(--body); font-size: 1.6vh; color: #A9BCCD; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-door { font-size: 3.2vh; font-weight: 700; text-align: center; color: #fff; }
+.tv-st { text-align: right; }
+.tv-st span { display: inline-block; font-size: 2vh; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; padding: .5vh .8vw; border-radius: 3px; background: #23415C; color: #DDE8F1; white-space: nowrap; }
+.s-due .tv-st span { background: #2B5D8A; color: #fff; }
+.s-arrived .tv-st span { background: #E39400; color: #111; }
+.s-door .tv-st span { background: var(--teal); color: #04221B; }
+.s-door { box-shadow: inset 6px 0 0 var(--teal); }
+.s-done { opacity: .5; }
+.s-done .tv-st span { background: #1E7B3C; color: #fff; }
+.s-noshow .tv-st span { background: #9E0E26; color: #fff; }
+.s-late .tv-st span { background: #E39400; color: #111; animation: tvblink 1.2s steps(2, start) infinite; }
+.tv-row.next { box-shadow: inset 6px 0 0 #FFD34D; }
+@keyframes tvblink { to { visibility: hidden; } }
+.tv-empty { padding: 6vh 1vw; text-align: center; font-size: 2.6vh; color: #6F879B; text-transform: uppercase; letter-spacing: .08em; }
+.tv-foot { display: flex; justify-content: space-between; font-family: var(--body); font-size: 1.5vh; color: #6F879B; }

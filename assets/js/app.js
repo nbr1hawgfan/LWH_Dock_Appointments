@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '1.4.1';
+  const VERSION = '1.5.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -144,7 +144,7 @@
   function renderChrome() {
     const nav = $('#nav');
     const items = teamMode()
-      ? [['board', 'Dock Board'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['search', 'Search'], ['blocks', 'Block Time'], ['settings', 'Settings']]
+      ? [['board', 'Dock Board'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['search', 'Search'], ['blocks', 'Block Time'], ['settings', 'Settings'], ['tvopen', 'Dock TV ↗']]
       : [['home', 'Home'], ['book', 'Book'], ['mine', 'My Appointments'], ['find', 'Find']];
     nav.innerHTML = items.map(([v, l]) => '<button type="button" data-v="' + v + '" class="' + (S.view === v || (v === 'book' && S.view === 'details') ? 'active' : '') + '">' + l + (v === 'mine' ? mineCount() : '') + '</button>').join('') +
       (teamMode() ? '<span class="spacer"></span><button type="button" class="logout" data-v="logout">Sign out</button>' : '');
@@ -162,17 +162,19 @@
 
   function go(v, opts) {
     if (v === 'logout') return teamLogout();
+    if (v === 'tvopen') { window.open(location.pathname + '?view=tv', '_blank'); return; }
     if (v === 'book' && !(opts && opts.keep)) S.book = null;
     S.view = v;
     usageScreen(v);
     clearInterval(S.team.timer); S.team.timer = null;
+    tvStop();
     const u = new URL(location.href);
     ['c', 'k', 'view'].forEach((p) => u.searchParams.delete(p));
     if (teamMode() && v !== 'board') u.searchParams.set('view', v);
     history.replaceState(null, '', u.pathname + u.search);
     renderChrome();
     window.scrollTo(0, 0);
-    const R = { home: vHome, book: vBook, details: vDetails, done: vDone, mine: vMine, find: vFind, manage: vManage, login: vLogin, board: vBoard, calendar: vCalendar, shipments: vShipments, tbook: () => teamBookModal({}), search: vSearch, blocks: vBlocks, settings: vSettings }[v];
+    const R = { home: vHome, book: vBook, details: vDetails, done: vDone, mine: vMine, find: vFind, manage: vManage, login: vLogin, board: vBoard, calendar: vCalendar, shipments: vShipments, tbook: () => teamBookModal({}), search: vSearch, blocks: vBlocks, settings: vSettings, tv: vTV }[v];
     if (v === 'tbook') { S.view = 'board'; renderChrome(); vBoard(); teamBookModal({}); return; }
     (R || vHome)();
   }
@@ -563,7 +565,7 @@
         if (!r.ok) { $('#lErr').innerHTML = '<div class="note bad" style="margin-bottom:12px">' + esc(r.message) + '</div>'; return; }
         Object.assign(S.team, { token: r.token, name: r.name, role: r.role });
         LS.set('team_token', r.token); LS.set('team_name', r.name); LS.set('team_role', r.role); LS.set('team_last', r.name); if (window.lwhTrack) window.lwhTrack('team_sign_in');
-        go('board');
+        go(S.afterLogin || 'board'); S.afterLogin = null;
       } catch (er) { toast(er.message, true); } finally { busy(false); }
     };
   }
@@ -914,6 +916,83 @@
     };
   }
 
+  // ---------- Dock TV: full-screen, auto-refreshing flight board for a warehouse display ----------
+  const TV = { timer: null, clock: null, pager: null, page: 0, wake: null, data: null };
+  function tvStop() {
+    clearInterval(TV.timer); clearInterval(TV.clock); clearInterval(TV.pager); TV.timer = TV.clock = TV.pager = null;
+    document.body.classList.remove('tv-mode');
+    try { TV.wake && TV.wake.release(); } catch (e) { /* ignore */ } TV.wake = null;
+  }
+  async function tvWake() { try { if ('wakeLock' in navigator && !TV.wake) TV.wake = await navigator.wakeLock.request('screen'); } catch (e) { /* not allowed */ } }
+  function vTV() {
+    document.body.classList.add('tv-mode');
+    app().innerHTML = '<div class="tv">' +
+      '<div class="tv-top"><div class="tv-brand"><img src="assets/img/logo.png" alt=""><div><div class="tv-t1">Logistics Warehouse · ArcBest</div><div class="tv-t2">Dock Board</div></div></div>' +
+      '<div class="tv-mid" id="tvDate"></div><div class="tv-right"><div class="tv-clock" id="tvClock"></div><div class="tv-wx" id="tvWx"></div></div>' +
+      '</div>' +
+      '<div class="tv-cols"><section class="tv-col in"><div class="tv-h"><span>Inbound</span><b id="tvInCnt"></b></div><div class="tv-rows" id="tvIn"></div></section>' +
+      '<section class="tv-col out"><div class="tv-h"><span>Outbound</span><b id="tvOutCnt"></b></div><div class="tv-rows" id="tvOut"></div></section></div>' +
+      '<div class="tv-foot"><span id="tvUpd"></span><span id="tvPage"></span><span>Doors 34–41 · Dock 479-651-0823 <button class="tv-fs" type="button" id="tvFs" title="Full screen">⛶ Full screen</button></span></div></div>';
+    $('#tvFs').onclick = () => { const el = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : (el.requestFullscreen || el.webkitRequestFullscreen).call(el)).catch?.(() => {}); };
+    const tick = () => {
+      const n = new Date();
+      $('#tvClock').textContent = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }).format(n);
+      $('#tvDate').textContent = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'long', month: 'long', day: 'numeric' }).format(n);
+      const wx = $('#wx'); if (wx) $('#tvWx').innerHTML = wx.innerHTML.replace(/<span style="color:var\(--muted\)">.*<\/span>/, '');
+    };
+    tick(); TV.clock = setInterval(tick, 5000);
+    tvLoad(); TV.timer = setInterval(() => { tvLoad(); loadWeather(); tvWake(); }, 30000);
+    TV.pager = setInterval(() => { TV.page++; tvRender(); }, 15000);
+    tvWake();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.view === 'tv') { tvWake(); tvLoad(); } });
+  }
+  async function tvLoad() {
+    const d = ctNow().date;
+    try {
+      const r = await trpc('appt_admin_board', { p_from: d, p_to: d });
+      if (!r.ok) return;
+      TV.data = r; TV.date = d; TV.updated = new Date(); tvRender();
+    } catch (e) { const u = $('#tvUpd'); if (u) u.textContent = 'Connection lost — retrying…'; }
+  }
+  function tvStatus(a, now) {
+    const t = toMin(a.local_time), inb = a.direction === 'IN';
+    if (a.status === 'DONE') return ['done', inb ? 'Unloaded' : 'Loaded'];
+    if (a.status === 'AT_DOOR') return ['door', 'Door ' + (a.door || '—') + ' · ' + (inb ? 'Unloading' : 'Loading')];
+    if (a.status === 'ARRIVED') return ['arrived', 'Checked in'];
+    if (a.status === 'NO_SHOW') return ['noshow', 'No-show'];
+    if (now > t + 30) return ['late', 'Late'];
+    if (now >= t - 30) return ['due', 'Due'];
+    return ['sched', 'Scheduled'];
+  }
+  function tvRender() {
+    const R = TV.data; if (!R || !$('#tvIn')) return;
+    const now = ctNow().min;
+    const live = R.appointments.filter((a) => a.status !== 'CANCELLED' && a.local_date === TV.date).sort((x, y) => x.local_time.localeCompare(y.local_time));
+    const rowH = 58, avail = Math.max(4, Math.floor(($('#tvIn').clientHeight || 600) / rowH));
+    let maxPages = 1;
+    const panel = (dir, el, cnt) => {
+      const list = live.filter((a) => a.direction === dir);
+      const done = list.filter((a) => a.status === 'DONE').length, onsite = list.filter((a) => a.status === 'ARRIVED' || a.status === 'AT_DOOR').length;
+      $(cnt).textContent = done + ' of ' + list.length + (dir === 'IN' ? ' unloaded' : ' loaded') + (onsite ? ' · ' + onsite + ' on site' : '');
+      // first page starts near "now": skip loads finished more than an hour ago when they don't all fit
+      // like departed flights: when the day doesn't fit, finished loads drop off (still counted above)
+      let rows = list.length > avail ? list.filter((a) => a.status !== 'DONE') : list;
+      const pages = Math.max(1, Math.ceil(rows.length / avail)); maxPages = Math.max(maxPages, pages);
+      const pg = TV.page % pages;
+      const nextId = (list.find((a) => a.status === 'BOOKED' && toMin(a.local_time) >= now - 30) || {}).id;
+      $(el).innerHTML = rows.length ? rows.slice(pg * avail, pg * avail + avail).map((a) => {
+        const [cls, label] = tvStatus(a, now), sh = a.ship || [];
+        const load = sh.map((s) => [s.origin, s.model].filter(Boolean).join(' ') + ' × ' + s.qty).join(', ');
+        return '<div class="tv-row s-' + cls + (a.id === nextId ? ' next' : '') + '"><div class="tv-time">' + fmtT(a.local_time) + '</div>' +
+          '<div class="tv-main"><div class="tv-car">' + esc(a.carrier_name) + '</div><div class="tv-sub">' + esc(a.ref_no) + (load ? ' · ' + esc(load) : '') + (a.trailer_no ? ' · TRL ' + esc(a.trailer_no) : '') + '</div></div>' +
+          '<div class="tv-door">' + (a.door ? esc(a.door) : '') + '</div><div class="tv-st"><span>' + esc(label) + '</span></div></div>';
+      }).join('') : '<div class="tv-empty">No ' + (dir === 'IN' ? 'inbound' : 'outbound') + ' appointments today</div>';
+    };
+    panel('IN', '#tvIn', '#tvInCnt'); panel('OUT', '#tvOut', '#tvOutCnt');
+    $('#tvPage').textContent = maxPages > 1 ? 'Page ' + (TV.page % maxPages + 1) + ' of ' + maxPages : '';
+    $('#tvUpd').textContent = 'Updated ' + new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(TV.updated);
+  }
+
   // ---------- printable dock sheet: landscape, page 1 inbound, page 2 outbound ----------
   function printDockSheet(d, appts) {
     const live = (appts || []).filter((a) => a.status !== 'CANCELLED').sort((x, y) => x.local_time.localeCompare(y.local_time));
@@ -1246,8 +1325,9 @@
     if (q.get('c') && q.get('k')) return openManage(q.get('c'), q.get('k'));
     if (q.get('c')) { const m = LS.get('mine', []).find((x) => x.c === q.get('c').toUpperCase()); if (m) return openManage(m.c, m.k); }
     const v = q.get('view');
-    if (teamMode()) return go(['board', 'calendar', 'shipments', 'search', 'blocks', 'settings'].includes(v) ? v : 'board');
-    if (v === 'board' || v === 'team') return go('login');
+    if (teamMode()) return go(['board', 'calendar', 'shipments', 'search', 'blocks', 'settings', 'tv'].includes(v) ? v : 'board');
+    if (v === 'tv') S.afterLogin = 'tv';
+    if (v === 'board' || v === 'team' || v === 'tv') return go('login');
     go(['book', 'mine', 'find'].includes(v) ? v : 'home');
   }
   boot();
