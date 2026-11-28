@@ -68,6 +68,7 @@ function processOutbox() {
     (res.items || []).forEach(function (it) {
       if (it.kind === 'cal') { results.push({ id: it.id, ok: true }); return; } // legacy rows
       try {
+        PDF_ERR_ = null;
         const m = build_(it.kind, it.payload);
         const opts = { name: FROM_NAME, htmlBody: m.html };
         if (replyTo && it.kind.indexOf('team_') !== 0 && it.kind !== 'daily') opts.replyTo = replyTo;
@@ -75,7 +76,7 @@ function processOutbox() {
         if (m.attach) opts.attachments = (opts.attachments || []).concat(m.attach);
         if (FROM_ADDRESS) opts.from = FROM_ADDRESS;
         GmailApp.sendEmail(it.to, m.subject, m.text, opts);
-        results.push({ id: it.id, ok: true });
+        results.push(PDF_ERR_ ? { id: it.id, ok: true, note: PDF_ERR_ } : { id: it.id, ok: true });
       } catch (e) {
         results.push({ id: it.id, ok: false, error: String(e && e.message || e) });
       }
@@ -221,8 +222,15 @@ function wmsEmail_(p) {
 // Printable dock sheet PDF: letter landscape, page 1 inbound, page 2 outbound, check-off column.
 // Built as a temporary Google Doc (trashed right after), so it needs Docs + Drive permission:
 // after pasting this version, run setup() once more and approve.
+var PDF_ERR_ = null;
 function safePdf_(p) {
-  try { return [dockSheetPdf_(p)]; } catch (e) { console.error('Dock sheet PDF failed: ' + (e && e.message || e)); return []; }
+  try { return [dockSheetPdf_(p)]; } catch (e) { PDF_ERR_ = 'PDF: ' + (e && e.message || e); console.error(PDF_ERR_); return []; }
+}
+// Paragraph styling goes through editAsText() (Paragraph itself has no font methods)
+function fmtPara_(para, size, bold, color, after) {
+  para.editAsText().setFontFamily('Arial').setFontSize(size).setBold(bold).setForegroundColor(color);
+  para.setSpacingAfter(after).setSpacingBefore(0);
+  return para;
 }
 function dockSheetPdf_(p) {
   var items = p.items || [];
@@ -234,10 +242,10 @@ function dockSheetPdf_(p) {
     var list = items.filter(function (a) { return a.direction === d[0]; });
     var units = 0; list.forEach(function (a) { (a.ship || []).forEach(function (s) { units += Number(s.qty || 0); }); });
     var head = i === 0 ? body.getParagraphs()[0] : body.appendParagraph('');
-    head.setText('LOGISTICS WAREHOUSE · ARCBEST').setFontFamily('Arial').setFontSize(8).setBold(true).setForegroundColor(NAVY).setSpacingAfter(0);
-    body.appendParagraph(d[1] + ' Dock Sheet — ' + p.pretty_date).setFontFamily('Arial').setFontSize(17).setBold(true).setForegroundColor(NAVY).setSpacingAfter(0);
-    body.appendParagraph(list.length + ' load' + (list.length === 1 ? '' : 's') + (units ? ' · ' + units + ' units' : '') + ' · Doors 34–41 · Dock 479-651-0823')
-      .setFontFamily('Arial').setFontSize(9).setBold(false).setForegroundColor('#444444').setSpacingAfter(6);
+    head.setText('LOGISTICS WAREHOUSE · ARCBEST');
+    fmtPara_(head, 8, true, NAVY, 0);
+    fmtPara_(body.appendParagraph(d[1] + ' Dock Sheet — ' + p.pretty_date), 17, true, NAVY, 0);
+    fmtPara_(body.appendParagraph(list.length + ' load' + (list.length === 1 ? '' : 's') + (units ? ' · ' + units + ' units' : '') + ' · Doors 34–41 · Dock 479-651-0823'), 9, false, '#444444', 6);
     var j = function (a, k) { return (a.ship || []).map(function (s) { return s[k]; }).filter(function (v) { return v !== '' && v != null; }).join(' / '); };
     var rows = [[d[2] + ' ✓', 'Time', 'PO / BOL', 'Origin', 'Model', 'Qty', 'Carrier', 'Trailer', 'Door', 'Time ' + d[2].toLowerCase(), 'Initials', 'Conf #']];
     list.forEach(function (a) {
