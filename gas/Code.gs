@@ -211,11 +211,64 @@ function wmsEmail_(p) {
   return {
     subject: '[WMS] Loads to build - ' + p.pretty_date + ': ' + ins.length + ' inbound, ' + outs.length + ' outbound',
     html: shell_('Loads to build in WMS', NAVY, '<p style="margin:0 0 4px;"><b>' + esc_(p.pretty_date) + '</b> &middot; ' + ins.length + ' inbound &middot; ' + outs.length + ' outbound</p>' +
-      '<p style="margin:0;font-size:14px;color:#4A4A4A;">Appointment times, carriers and the PO/BOL numbers carriers entered. A spreadsheet copy is attached.' + (p.requested_by ? ' Sent by ' + esc_(p.requested_by) + '.' : '') + '</p>' +
+      '<p style="margin:0;font-size:14px;color:#4A4A4A;">Appointment times, carriers and the PO/BOL numbers carriers entered. Attached: spreadsheet copy and a printable dock sheet (PDF, inbound and outbound pages with check-off boxes).' + (p.requested_by ? ' Sent by ' + esc_(p.requested_by) + '.' : '') + '</p>' +
       table('Inbound', ins, BLUE) + table('Outbound', outs, AMBER) + button_('Open dock board', baseUrl_(p) + '?view=board', DARK)),
     text: text,
-    attach: [Utilities.newBlob('\ufeff' + csv, 'text/csv', 'LWH-ArcBest-loads-' + p.date + '.csv')],
+    attach: [Utilities.newBlob('\ufeff' + csv, 'text/csv', 'LWH-ArcBest-loads-' + p.date + '.csv')].concat(safePdf_(p)),
   };
+}
+
+// Printable dock sheet PDF: letter landscape, page 1 inbound, page 2 outbound, check-off column.
+// Built as a temporary Google Doc (trashed right after), so it needs Docs + Drive permission:
+// after pasting this version, run setup() once more and approve.
+function safePdf_(p) {
+  try { return [dockSheetPdf_(p)]; } catch (e) { console.error('Dock sheet PDF failed: ' + (e && e.message || e)); return []; }
+}
+function dockSheetPdf_(p) {
+  var items = p.items || [];
+  var doc = DocumentApp.create('LWH dock sheet ' + p.date);
+  var body = doc.getBody();
+  body.setPageWidth(792).setPageHeight(612).setMarginTop(26).setMarginBottom(22).setMarginLeft(26).setMarginRight(26);
+  var widths = [46, 52, 92, 48, 48, 32, 150, 82, 38, 66, 52, 70];
+  [['IN', 'Inbound', 'Arrived'], ['OUT', 'Outbound', 'Loaded']].forEach(function (d, i) {
+    var list = items.filter(function (a) { return a.direction === d[0]; });
+    var units = 0; list.forEach(function (a) { (a.ship || []).forEach(function (s) { units += Number(s.qty || 0); }); });
+    var head = i === 0 ? body.getParagraphs()[0] : body.appendParagraph('');
+    head.setText('LOGISTICS WAREHOUSE · ARCBEST').setFontFamily('Arial').setFontSize(8).setBold(true).setForegroundColor(NAVY).setSpacingAfter(0);
+    body.appendParagraph(d[1] + ' Dock Sheet — ' + p.pretty_date).setFontFamily('Arial').setFontSize(17).setBold(true).setForegroundColor(NAVY).setSpacingAfter(0);
+    body.appendParagraph(list.length + ' load' + (list.length === 1 ? '' : 's') + (units ? ' · ' + units + ' units' : '') + ' · Doors 34–41 · Dock 479-651-0823')
+      .setFontFamily('Arial').setFontSize(9).setBold(false).setForegroundColor('#444444').setSpacingAfter(6);
+    var j = function (a, k) { return (a.ship || []).map(function (s) { return s[k]; }).filter(function (v) { return v !== '' && v != null; }).join(' / '); };
+    var rows = [[d[2] + ' ✓', 'Time', 'PO / BOL', 'Origin', 'Model', 'Qty', 'Carrier', 'Trailer', 'Door', 'Time ' + d[2].toLowerCase(), 'Initials', 'Conf #']];
+    list.forEach(function (a) {
+      rows.push(['☐', fmtT_(a.local_time), a.ref_no, j(a, 'origin'), j(a, 'model'), String(j(a, 'qty')), a.carrier_name, a.trailer_type + (a.trailer_no ? ' #' + a.trailer_no : ''), '', '', '', a.conf_no]);
+    });
+    if (!list.length) rows.push(['', '', 'None booked', '', '', '', '', '', '', '', '', '']);
+    var t = body.appendTable(rows);
+    t.setBorderColor('#999999').setBorderWidth(0.5);
+    for (var c = 0; c < widths.length; c++) t.setColumnWidth(c, widths[c]);
+    for (var r = 0; r < t.getNumRows(); r++) {
+      var row = t.getRow(r);
+      row.setMinimumHeight(r ? 24 : 16);
+      for (var c2 = 0; c2 < row.getNumCells(); c2++) {
+        var cell = row.getCell(c2);
+        cell.setPaddingTop(3).setPaddingBottom(3).setPaddingLeft(3).setPaddingRight(3).setVerticalAlignment(DocumentApp.VerticalAlignment.CENTER);
+        var tx = cell.editAsText().setFontFamily('Arial').setFontSize(r ? 9 : 8);
+        if (r === 0) { cell.setBackgroundColor(NAVY); tx.setForegroundColor('#FFFFFF').setBold(true); }
+        else {
+          if (r % 2 === 0) cell.setBackgroundColor('#F3F6F8');
+          tx.setBold(c2 === 1 || c2 === 2);
+          if (c2 === 0) tx.setFontSize(16);
+        }
+        if (c2 === 0 || c2 === 5 || c2 === 8) cell.getChild(0).asParagraph().setAlignment(DocumentApp.HorizontalAlignment.CENTER);
+      }
+    }
+    if (i === 0) body.appendPageBreak();
+  });
+  doc.saveAndClose();
+  var pdf = DriveApp.getFileById(doc.getId()).getAs('application/pdf').setName('LWH-ArcBest-dock-sheet-' + p.date + '.pdf');
+  DriveApp.getFileById(doc.getId()).setTrashed(true);
+  return pdf;
 }
 
 // ---------------------------------------------------------------- templates

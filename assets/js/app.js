@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '1.3.0';
+  const VERSION = '1.4.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -586,7 +586,7 @@
     app().innerHTML = '<div class="board-ctrl"><button class="btn btn-ghost btn-sm" type="button" id="bPrev">‹</button><div class="date-lbl" id="bLbl">' + esc(fmtD(d, true)) + '</div>' +
       '<button class="btn btn-ghost btn-sm" type="button" id="bNext">›</button><button class="btn btn-ghost btn-sm" type="button" id="bToday">Today</button>' +
       '<input class="input" type="date" id="bDate" value="' + d + '" style="width:auto;padding:7px 10px">' +
-      '<span style="flex:1"></span><button class="btn btn-ghost btn-sm" type="button" id="bWms">Email WMS list</button><label class="switch"><input type="checkbox" id="bCan" ' + (S.team.showCancelled ? 'checked' : '') + '> Show cancelled</label>' +
+      '<span style="flex:1"></span><button class="btn btn-ghost btn-sm" type="button" id="bPrint">Print dock sheet</button><button class="btn btn-ghost btn-sm" type="button" id="bWms">Email WMS list</button><label class="switch"><input type="checkbox" id="bCan" ' + (S.team.showCancelled ? 'checked' : '') + '> Show cancelled</label>' +
       (canEdit() ? '<button class="btn btn-red btn-sm" type="button" id="bBook">+ Book</button>' : '') + '</div>' +
       '<div class="week" id="week"></div><div class="tiles" id="tiles"></div><div id="lanes"><div class="skel" style="height:300px"></div></div>';
     const move = (n) => { S.team.date = addDays(S.team.date, n); vBoard(); };
@@ -596,6 +596,7 @@
     $('#bCan').onchange = (e) => { S.team.showCancelled = e.target.checked; renderBoard(); };
     const bb = $('#bBook'); if (bb) bb.onclick = () => teamBookModal({ date: S.team.date });
     $('#bWms').onclick = () => wmsModal(S.team.date);
+    $('#bPrint').onclick = () => printDockSheet(S.team.date, ((S.team.data && S.team.data.appointments) || []).filter((a) => a.local_date === S.team.date));
     await refreshBoard();
     S.team.timer = setInterval(() => { if (document.visibilityState === 'visible' && !$('#modalHost').innerHTML) refreshBoard(true); }, 30000);
   }
@@ -913,10 +914,48 @@
     };
   }
 
+  // ---------- printable dock sheet: landscape, page 1 inbound, page 2 outbound ----------
+  function printDockSheet(d, appts) {
+    const live = (appts || []).filter((a) => a.status !== 'CANCELLED').sort((x, y) => x.local_time.localeCompare(y.local_time));
+    const page = (dir, title, chk) => {
+      const list = live.filter((a) => a.direction === dir);
+      const units = list.reduce((t, a) => t + (a.ship || []).reduce((u, s) => u + Number(s.qty || 0), 0), 0);
+      const rows = list.length ? list.map((a) => {
+        const sh = a.ship || [];
+        const j = (k) => esc(sh.map((s) => s[k]).filter((v) => v !== '' && v != null).join(' / '));
+        return '<tr><td class="ck"><span class="box"></span></td><td class="b">' + fmtT(a.local_time) + '</td><td class="b">' + esc(a.ref_no) + '</td><td>' + j('origin') + '</td><td>' + j('model') + '</td><td class="c">' + j('qty') + '</td>' +
+          '<td>' + esc(a.carrier_name) + (a.scac ? ' <span class="m">(' + esc(a.scac) + ')</span>' : '') + '</td><td>' + esc(a.trailer_type) + (a.trailer_no ? '<br><span class="m">#' + esc(a.trailer_no) + '</span>' : '') + '</td>' +
+          '<td class="c">' + esc(a.door || '') + '</td><td></td><td></td><td class="m">' + esc(a.conf_no) + '</td></tr>';
+      }).join('') : '<tr><td colspan="12" class="none">No ' + title.toLowerCase() + ' appointments booked.</td></tr>';
+      return '<section class="pg"><header><div><div class="t1">Logistics Warehouse · ArcBest</div><div class="t2">' + title + ' Dock Sheet</div></div>' +
+        '<div class="r"><div class="t3">' + esc(fmtD(d, true)) + '</div><div class="m">' + list.length + ' load' + (list.length === 1 ? '' : 's') + (units ? ' · ' + units + ' units' : '') + ' · Doors 34–41 · Printed ' + esc(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</div></div></header>' +
+        '<table><thead><tr><th class="ck">' + chk + ' ✓</th><th>Time</th><th>PO / BOL</th><th>Origin</th><th>Model</th><th>Qty</th><th>Carrier</th><th>Trailer</th><th>Door</th><th>Time ' + chk.toLowerCase() + '</th><th>Initials</th><th>Conf #</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<footer>8501 State Hwy 45, Fort Smith, AR · Dock 479-651-0823</footer></section>';
+    };
+    const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Dock sheet ' + d + '</title><style>' +
+      '@page{size:letter landscape;margin:0.35in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      '.pg{page-break-after:always;break-after:page;padding:0}.pg:last-child{page-break-after:auto;break-after:auto}' +
+      'header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:4px solid #3CAF96;padding-bottom:6px;margin-bottom:8px}' +
+      '.t1{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#0D2E4A;font-weight:bold}.t2{font-size:24px;font-weight:bold;color:#0D2E4A}.r{text-align:right}.t3{font-size:16px;font-weight:bold}' +
+      'table{width:100%;border-collapse:collapse;font-size:11.5px}th{background:#0D2E4A;color:#fff;text-align:left;padding:6px 5px;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px}' +
+      'td{border-bottom:1px solid #999;padding:7px 5px;height:30px;vertical-align:middle}tbody tr:nth-child(even) td{background:#F3F6F8}' +
+      '.ck{width:58px;text-align:center}.box{display:inline-block;width:18px;height:18px;border:2px solid #111}.b{font-weight:bold}.c{text-align:center}.m{color:#555;font-size:10px}' +
+      'th:nth-child(10),td:nth-child(10){width:80px}th:nth-child(11),td:nth-child(11){width:62px}th:nth-child(9),td:nth-child(9){width:46px}' +
+      '.none{text-align:center;color:#777;padding:30px}footer{margin-top:8px;font-size:10px;color:#555}' +
+      '.bar{position:sticky;top:0;background:#0D2E4A;color:#fff;padding:10px;text-align:center;font-family:Arial}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
+      '@media print{.bar{display:none}}@media screen{body{background:#ddd}.pg{background:#fff;width:11in;min-height:8.5in;margin:14px auto;padding:0.35in;box-shadow:0 2px 8px rgba(0,0,0,.2)}}' +
+      '</style></head><body><div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()">Close</button></div>' +
+      page('IN', 'Inbound', 'Arrived') + page('OUT', 'Outbound', 'Loaded') +
+      '<script>setTimeout(function(){window.print()},400)<\/script></body></html>';
+    const w = window.open('', '_blank');
+    if (!w) { toast('Allow pop-ups for this site to print the dock sheet.', true); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  }
+
   // ---------- WMS load list email (any day, on demand) ----------
   function wmsModal(d) {
     const st = (S.team.data && S.team.data.settings) || (S.team.cal && S.team.cal.settings) || {};
-    const m = modal('Email WMS load list', '<p>Sends <b>' + esc(fmtD(d, true)) + '</b>: appointment times, carriers and PO/BOL numbers (inbound and outbound), with a spreadsheet attached.</p>' +
+    const m = modal('Email WMS load list', '<p>Sends <b>' + esc(fmtD(d, true)) + '</b>: appointment times, carriers and PO/BOL numbers (inbound and outbound), with a spreadsheet and the printable dock sheet (PDF) attached.</p>' +
       '<div class="field" style="margin-top:12px"><label>Send to</label><textarea class="input" id="wTo" rows="2">' + esc(st.wms_emails || '') + '</textarea><div class="hint">Separate with commas. The 5 AM email always goes to the list in Settings.</div></div>',
     '<button class="btn btn-ghost" type="button" id="wX">Cancel</button><button class="btn btn-red" type="button" id="wGo">Send now</button>');
     $('#wX', m.el).onclick = m.close;
@@ -1008,12 +1047,13 @@
       (a.ship && a.ship.length ? '<div class="ship-line">' + esc(shipTxt(a.ship)) + '</div>' : '<div class="ship-line none">No shipment info yet</div>') + '</div>' +
       '<div class="chips-r">' + (a.door ? '<span class="door-chip">Door ' + esc(a.door) + '</span>' : '') + '<span class="st st-' + a.status + '">' + STATUS[a.status] + '</span></div></div>';
     el.innerHTML = '<div class="card" style="margin-top:16px"><div class="card-head"><h2>' + esc(fmtD(d, true)) + ' · ' + ni + ' in · ' + (live.length - ni) + ' out</h2>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" type="button" id="cdWms">Email WMS list</button><button class="btn btn-ghost btn-sm" type="button" id="cdBoard">Open dock board</button>' + (canEdit() ? '<button class="btn btn-red btn-sm" type="button" id="cdBook">+ Book</button>' : '') + '</div></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" type="button" id="cdPrint">Print dock sheet</button><button class="btn btn-ghost btn-sm" type="button" id="cdWms">Email WMS list</button><button class="btn btn-ghost btn-sm" type="button" id="cdBoard">Open dock board</button>' + (canEdit() ? '<button class="btn btn-red btn-sm" type="button" id="cdBook">+ Book</button>' : '') + '</div></div>' +
       '<div class="card-body flush">' + (blk.length ? blk.map((b) => '<div class="list-row"><div class="grow s">⛔ ' + (b.start ? fmtT(b.start) + ' – ' + fmtT(b.end) : 'All day') + ' · ' + esc(b.reason || 'Blocked') + '</div></div>').join('') : '') +
       (list.length ? list.map(row).join('') : '<div class="empty">No appointments this day.</div>') + '</div></div>';
     $$('#cDay .cal-row').forEach((r) => r.onclick = () => apptModal(Number(r.dataset.id)));
     $('#cdBoard').onclick = () => { S.team.date = d; go('board'); };
     $('#cdWms').onclick = () => wmsModal(d);
+    $('#cdPrint').onclick = () => printDockSheet(d, list);
     const bk = $('#cdBook'); if (bk) bk.onclick = () => teamBookModal({ date: d });
   }
   function exportMonthCsv() {
