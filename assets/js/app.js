@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '1.4.0';
+  const VERSION = '1.4.1';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -711,7 +711,7 @@
       '<div style="margin:6px 0 10px"><span class="st st-' + a.status + '">' + STATUS[a.status] + '</span> <span class="hint">Booked by ' + esc(a.booked_by === 'carrier' ? 'carrier online' : a.booked_by) + (a.reschedule_count ? ' · moved ' + a.reschedule_count + '×' : '') + '</span></div>' +
       '<dl class="kv"><dt>Carrier</dt><dd>' + esc(a.carrier_name) + (a.scac ? ' (' + esc(a.scac) + ')' : '') + '</dd><dt>PO / BOL</dt><dd><b>' + esc(a.ref_no) + '</b></dd><dt>Trailer</dt><dd>' + esc(a.trailer_type) + '</dd>' +
       '<dt>Contact</dt><dd>' + esc(a.contact_name) + (tel ? ' · ' + tel : '') + '</dd>' + (a.email ? '<dt>Email</dt><dd><a href="mailto:' + esc(a.email) + '">' + esc(a.email) + '</a></dd>' : '') +
-      (a.ship && a.ship.length ? '<dt>ArcBest shipment</dt><dd>' + a.ship.map((s) => '<b>' + esc(s.origin) + '</b> · ' + esc(s.model) + ' × ' + esc(s.qty) + (s.ext_ref ? ' <span class="hint">(REF ' + esc(s.ext_ref) + ')</span>' : '')).join('<br>') + '</dd>'
+      (a.ship && a.ship.length ? '<dt>ArcBest shipment</dt><dd>' + a.ship.map((s) => '<b>' + esc(s.origin) + '</b> · ' + esc(s.model) + ' × ' + esc(s.qty) + (s.ext_ref ? ' <span class="hint">(trailer ' + esc(s.ext_ref) + ')</span>' : '')).join('<br>') + '</dd>'
         : '<dt>ArcBest shipment</dt><dd class="hint">No shipment info uploaded for this PO/BOL yet</dd>') +
       (a.notes ? '<dt>Carrier notes</dt><dd>' + esc(a.notes) + '</dd>' : '') + (a.cancel_reason && a.status === 'CANCELLED' ? '<dt>Cancel reason</dt><dd>' + esc(a.cancel_reason) + '</dd>' : '') +
       (a.arrived_at ? '<dt>Checked in</dt><dd>' + esc(fmtStamp(a.arrived_at)) + '</dd>' : '') + (a.done_at ? '<dt>Done</dt><dd>' + esc(fmtStamp(a.done_at)) + '</dd>' : '') + '</dl>' +
@@ -844,7 +844,7 @@
   }
   async function vShipments() {
     if (!S.team.shipFrom) { S.team.shipFrom = ctNow().date; S.team.shipTo = addDays(ctNow().date, 14); }
-    app().innerHTML = '<div class="page-head"><div><h1>ArcBest shipments</h1><p>Upload ArcBest\'s shipment sheet. Each line is matched to a booking by its Reference (PO/BOL) number, so the dock board, calendar and WMS email show origin, model and quantity.</p></div>' +
+    app().innerHTML = '<div class="page-head"><div><h1>ArcBest shipments</h1><p>Upload ArcBest\'s shipment sheet. Each line is matched to a booking by its Reference (PO/BOL) number, so the dock board, calendar and WMS email show origin, model and quantity. The sheet\'s REF column is the trailer number and fills in Trailer # on bookings that don\'t have one.</p></div>' +
       (canEdit() ? '<label class="btn btn-red" style="cursor:pointer">Upload sheet<input type="file" id="shFile" accept=".xlsx,.xls,.csv" hidden></label>' : '') + '</div>' +
       '<div class="board-ctrl"><label class="lbl-sm" style="margin:0">From</label><input class="input" type="date" id="shFrom" value="' + S.team.shipFrom + '" style="width:auto;padding:7px 10px">' +
       '<label class="lbl-sm" style="margin:0">To</label><input class="input" type="date" id="shTo" value="' + S.team.shipTo + '" style="width:auto;padding:7px 10px">' +
@@ -872,7 +872,7 @@
     const units = R.shipments.reduce((t, s) => t + Number(s.qty || 0), 0);
     $('#shBody').innerHTML = '<div class="tiles">' + tile('Shipment lines', R.shipments.length, units + ' units') + tile('Booked', matched, 'matched to an appointment') +
       tile('Not booked yet', R.shipments.length - matched, 'no carrier appointment', 'amber') + tile('Bookings missing info', R.missing.length, 'booked, no shipment line', 'dark') + '</div>' +
-      '<div class="card"><div class="card-head"><h2>Shipment lines</h2></div><div class="card-body flush" style="overflow-x:auto"><table class="tbl"><thead><tr><th>Date</th><th>Reference</th><th>REF</th><th>Origin</th><th>Model</th><th>Qty</th><th>Booking</th>' + (canEdit() ? '<th></th>' : '') + '</tr></thead><tbody>' +
+      '<div class="card"><div class="card-head"><h2>Shipment lines</h2></div><div class="card-body flush" style="overflow-x:auto"><table class="tbl"><thead><tr><th>Date</th><th>Reference</th><th>Trailer #</th><th>Origin</th><th>Model</th><th>Qty</th><th>Booking</th>' + (canEdit() ? '<th></th>' : '') + '</tr></thead><tbody>' +
       (list.length ? list.map((s) => '<tr><td>' + esc(s.ship_date ? fmtD(s.ship_date) : '') + '</td><td><b>' + esc(s.ref_no) + '</b></td><td>' + esc(s.ext_ref) + '</td><td>' + esc(s.origin) + '</td><td>' + esc(s.model) + '</td><td>' + esc(s.qty) + '</td>' +
         '<td>' + (s.appt ? '<a href="#" data-appt="' + s.appt.id + '">' + esc(fmtD(s.appt.local_date)) + ' ' + fmtT(s.appt.local_time) + '</a> <span class="hint">' + esc(s.appt.carrier_name) + '</span>' : '<span class="st st-NO_SHOW">Not booked</span>') + '</td>' +
         (canEdit() ? '<td><button class="btn btn-ghost btn-sm" type="button" data-del="' + s.id + '">✕</button></td>' : '') + '</tr>').join('') : '<tr><td colspan="8" class="empty">No shipment lines in this range. Upload ArcBest\'s sheet.</td></tr>') + '</tbody></table></div></div>' +
@@ -897,7 +897,7 @@
     const dates = rows.map((r) => r.ship_date).filter(Boolean).sort();
     const m = modal('Upload ' + file.name, '<p><b>' + rows.length + '</b> line' + (rows.length === 1 ? '' : 's') + (dates.length ? ' · ' + esc(fmtD(dates[0])) + (dates[dates.length - 1] !== dates[0] ? ' – ' + esc(fmtD(dates[dates.length - 1])) : '') : '') +
       '. Lines already uploaded (same Reference and Model) are updated, not duplicated.</p>' +
-      '<div style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Date</th><th>Reference</th><th>REF</th><th>Origin</th><th>Model</th><th>Qty</th></tr></thead><tbody>' +
+      '<div style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Date</th><th>Reference</th><th>Trailer #</th><th>Origin</th><th>Model</th><th>Qty</th></tr></thead><tbody>' +
       rows.slice(0, 8).map((r) => '<tr><td>' + esc(r.ship_date) + '</td><td><b>' + esc(r.ref_no) + '</b></td><td>' + esc(r.ext_ref) + '</td><td>' + esc(r.origin) + '</td><td>' + esc(r.model) + '</td><td>' + esc(r.qty) + '</td></tr>').join('') +
       (rows.length > 8 ? '<tr><td colspan="6" class="hint">…and ' + (rows.length - 8) + ' more</td></tr>' : '') + '</tbody></table></div>',
     '<button class="btn btn-ghost" type="button" id="upX">Cancel</button><button class="btn btn-red" type="button" id="upGo">Upload ' + rows.length + ' lines</button>', true);
@@ -907,7 +907,7 @@
       try {
         const r = await trpc('appt_admin_import_shipments', { p_rows: rows, p_file: file.name });
         if (!r.ok) { toast(r.message, true); return; }
-        m.close(); toast(r.added + ' added, ' + r.updated + ' updated' + (r.skipped ? ', ' + r.skipped + ' skipped' : '') + '.');
+        m.close(); toast(r.added + ' added, ' + r.updated + ' updated' + (r.skipped ? ', ' + r.skipped + ' skipped' : '') + (r.trailers ? ' · trailer # filled on ' + r.trailers + ' booking' + (r.trailers === 1 ? '' : 's') : '') + '.');
         if (dates.length) { S.team.shipFrom = dates[0] < S.team.shipFrom ? dates[0] : S.team.shipFrom; if (dates[dates.length - 1] > S.team.shipTo) S.team.shipTo = dates[dates.length - 1]; }
         vShipments();
       } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }

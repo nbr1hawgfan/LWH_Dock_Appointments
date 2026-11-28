@@ -204,8 +204,8 @@ function wmsEmail_(p) {
         : '<p style="margin:0;color:#767676;font-size:15px;">None booked.</p>');
   };
   var sj = function (a, k) { return (a.ship || []).map(function (s) { return s[k]; }).join('; '); };
-  var csv = [['Date', 'Time', 'Direction', 'PO/BOL', 'Origin', 'Model', 'Qty', 'ArcBest REF', 'Carrier', 'SCAC', 'Trailer type', 'Trailer #', 'Confirmation', 'Status', 'Notes']].concat(items.map(function (a) {
-    return [p.date, fmtT_(a.local_time), dirName_(a.direction), a.ref_no, sj(a, 'origin'), sj(a, 'model'), sj(a, 'qty'), sj(a, 'ext_ref'), a.carrier_name, a.scac, a.trailer_type, a.trailer_no, a.conf_no, a.status, a.notes];
+  var csv = [['Date', 'Time', 'Direction', 'PO/BOL', 'Origin', 'Model', 'Qty', 'Carrier', 'SCAC', 'Trailer type', 'Trailer #', 'Confirmation', 'Status', 'Notes']].concat(items.map(function (a) {
+    return [p.date, fmtT_(a.local_time), dirName_(a.direction), a.ref_no, sj(a, 'origin'), sj(a, 'model'), sj(a, 'qty'), a.carrier_name, a.scac, a.trailer_type, a.trailer_no, a.conf_no, a.status, a.notes];
   })).map(function (r) { return r.map(function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
   var text = 'Loads to build - ' + p.pretty_date + '\n\nINBOUND (' + ins.length + ')\n' + ins.map(function (a) { return fmtT_(a.local_time) + '  ' + a.ref_no + '  ' + (shipTxt_(a.ship) ? shipTxt_(a.ship) + '  ' : '') + a.carrier_name; }).join('\n') +
     '\n\nOUTBOUND (' + outs.length + ')\n' + outs.map(function (a) { return fmtT_(a.local_time) + '  ' + a.ref_no + '  ' + a.carrier_name; }).join('\n');
