@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '1.7.0';
+  const VERSION = '1.7.1';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -762,17 +762,18 @@
         (['ARRIVED', 'AT_DOOR'].includes(a.status) ? '<button class="btn btn-green" data-s="DONE" type="button">Done</button>' : '') +
         (a.status === 'BOOKED' ? '<button class="btn btn-ghost" data-s="NO_SHOW" type="button">No-show</button>' : '') +
         (a.status !== 'BOOKED' && a.status !== 'CANCELLED' ? '<button class="btn btn-ghost" data-s="BOOKED" type="button">Back to booked</button>' : '') +
-        (a.status !== 'CANCELLED' && a.status !== 'DONE' ? '<button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">Cancel</button>' : '') + '</div>' : '') +
+        (a.status !== 'CANCELLED' && a.status !== 'DONE' ? '<button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">✕ Cancel load</button>' : '') + '</div>' : '') +
       (ed ? '' : photoSectionHtml(a, ed)) +
       '<div style="margin-top:16px"><button class="btn btn-ghost btn-sm" type="button" id="mHist">Show history &amp; emails</button><div id="histBox" class="hist"></div></div>',
-    ed ? '<button class="btn btn-ghost" type="button" id="mMove">Reschedule</button><button class="btn btn-black" type="button" id="mSave">Save</button>' : '', true);
+    '<button class="btn btn-ghost" type="button" id="mClose">Close</button>' + (ed ? '<button class="btn btn-ghost" type="button" id="mMove">Reschedule</button><button class="btn btn-black" type="button" id="mSave">Save</button>' : ''), true);
+    $('#mClose', m.el).onclick = () => m.close();
     const ph = wirePhotos(a, m, ed);
     const save = async (extra) => {
       const p = Object.assign({ door: $('#mDoor').value, team_notes: $('#mNotes').value, trailer_no: $('#mTrl').value }, extra || {});
       if (p.status === 'DONE' && ph.photos.length < PHOTO_MIN &&
           !confirm('This load has ' + ph.photos.length + ' photo' + (ph.photos.length === 1 ? '' : 's') + '. Inbound and outbound loads need at least ' + PHOTO_MIN + '.\n\nMark it done anyway?')) return;
       if (p.status === 'AT_DOOR' && !p.door) { toast('Pick a door first.', true); $('#mDoor').focus(); return; }
-      if (p.status === 'CANCELLED') { const why = prompt('Reason for cancelling (the carrier will see this):', 'Cancelled by LWH'); if (why === null) return; p.reason = why; }
+      if (p.status === 'CANCELLED') { const why = prompt('Cancel this load?\n\nReason (the carrier will see this):', 'Cancelled by LWH'); if (why === null) return; p.reason = why; }
       busy(true, 'Saving…');
       try {
         const r = await trpc('appt_admin_update', { p_id: a.id, p });
