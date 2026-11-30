@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '1.6.0';
+  const VERSION = '1.7.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -729,7 +729,7 @@
     return '<button type="button" class="bk ' + a.direction + ' ' + a.status + (late ? ' late' : '') + '" data-id="' + a.id + '">' +
       '<div class="c">' + esc(a.carrier_name) + '</div><div class="r">' + esc(a.ref_no) + ' · ' + esc(a.trailer_type) + (a.local_time.slice(3) !== '00' && a.local_time.slice(3) !== '30' ? ' · ' + fmtT(a.local_time) : '') + '</div>' +
       (a.ship && a.ship.length ? '<div class="ship-line">' + esc(shipTxt(a.ship)) + '</div>' : '') +
-      '<div class="m"><span class="st st-' + (late ? 'LATE' : a.status) + '">' + (late ? 'Late' : STATUS[a.status]) + '</span>' + (a.door ? '<span class="door">Door ' + esc(a.door) + '</span>' : '') + '</div></button>';
+      '<div class="m"><span class="st st-' + (late ? 'LATE' : a.status) + '">' + (late ? 'Late' : STATUS[a.status]) + '</span>' + (a.door ? '<span class="door">Door ' + esc(a.door) + '</span>' : '') + photoBadge(a) + '</div></button>';
   }
 
   function findAppt(id) { return (S.team.data && S.team.data.appointments.find((a) => a.id === id)) || (S.team.cal && S.team.cal.appointments.find((a) => a.id === id)) || (S.team.search || []).find((a) => a.id === id); }
@@ -756,17 +756,21 @@
       (ed ? '<div class="row-2" style="margin-top:14px"><div class="field"><label>Door</label><select class="input" id="mDoor">' + doorOptions(a.direction, a.door) + '</select></div>' +
         '<div class="field"><label>Trailer #</label><input class="input" id="mTrl" value="' + esc(a.trailer_no) + '" autocapitalize="characters"></div></div>' +
         '<div class="field"><label>Team notes (not shown to carrier)</label><textarea class="input" id="mNotes" rows="2">' + esc(a.team_notes || '') + '</textarea></div>' +
-        '<div class="lbl-sm">Update status</div><div class="status-btns">' +
+        photoSectionHtml(a, ed) + '<div class="lbl-sm" style="margin-top:14px">Update status</div><div class="status-btns">' +
         (a.status === 'BOOKED' || a.status === 'NO_SHOW' ? '<button class="btn btn-black" data-s="ARRIVED" type="button">Checked in</button>' : '') +
         (['BOOKED', 'ARRIVED'].includes(a.status) ? '<button class="btn btn-red" data-s="AT_DOOR" type="button">At door</button>' : '') +
         (['ARRIVED', 'AT_DOOR'].includes(a.status) ? '<button class="btn btn-green" data-s="DONE" type="button">Done</button>' : '') +
         (a.status === 'BOOKED' ? '<button class="btn btn-ghost" data-s="NO_SHOW" type="button">No-show</button>' : '') +
         (a.status !== 'BOOKED' && a.status !== 'CANCELLED' ? '<button class="btn btn-ghost" data-s="BOOKED" type="button">Back to booked</button>' : '') +
         (a.status !== 'CANCELLED' && a.status !== 'DONE' ? '<button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">Cancel</button>' : '') + '</div>' : '') +
+      (ed ? '' : photoSectionHtml(a, ed)) +
       '<div style="margin-top:16px"><button class="btn btn-ghost btn-sm" type="button" id="mHist">Show history &amp; emails</button><div id="histBox" class="hist"></div></div>',
     ed ? '<button class="btn btn-ghost" type="button" id="mMove">Reschedule</button><button class="btn btn-black" type="button" id="mSave">Save</button>' : '', true);
+    const ph = wirePhotos(a, m, ed);
     const save = async (extra) => {
       const p = Object.assign({ door: $('#mDoor').value, team_notes: $('#mNotes').value, trailer_no: $('#mTrl').value }, extra || {});
+      if (p.status === 'DONE' && ph.photos.length < PHOTO_MIN &&
+          !confirm('This load has ' + ph.photos.length + ' photo' + (ph.photos.length === 1 ? '' : 's') + '. Inbound and outbound loads need at least ' + PHOTO_MIN + '.\n\nMark it done anyway?')) return;
       if (p.status === 'AT_DOOR' && !p.door) { toast('Pick a door first.', true); $('#mDoor').focus(); return; }
       if (p.status === 'CANCELLED') { const why = prompt('Reason for cancelling (the carrier will see this):', 'Cancelled by LWH'); if (why === null) return; p.reason = why; }
       busy(true, 'Saving…');
@@ -1030,6 +1034,136 @@
   }
 
   // ---------- printable dock sheet: landscape, page 1 inbound, page 2 outbound ----------
+  // ---------- Trailer photos (v1.7.0) — at least 3 per inbound/outbound load, plus any damage ----------
+  // Stored privately in Supabase (bucket dock-photos, table appt_photos) through the dock-photos function.
+  const PHOTO_MIN = 3;
+  const PHOTO_FN = SB + '/functions/v1/dock-photos';
+  const PHOTO_KINDS = (dir) => [['seal', 'Seal'], ['open', 'Trailer open'], ['load', dir === 'IN' ? 'Product / unloading' : 'Loaded trailer'],
+    ['damage', 'Damage'], ['paperwork', 'BOL / paperwork'], ['other', 'Other']];
+  const kindName = (k, dir) => (PHOTO_KINDS(dir).find((x) => x[0] === k) || [k, k])[1];
+  async function photoApi(body) {
+    const r = await fetch(PHOTO_FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: S.team.token }, body)) });
+    const j = await r.json().catch(() => ({ ok: false, message: 'Server error ' + r.status }));
+    if (j && j.error === 'signed_out') { S.team.token = null; LS.del('team_token'); toast('Please sign in again.', true); go('login'); throw new Error('signed_out'); }
+    return j;
+  }
+  // Resize to 1600px on the long side and burn a small stamp into the bottom (conf #, carrier, PO, time) so a
+  // printed or forwarded photo always says which load it belongs to.
+  async function shrinkPhoto(file, stamp) {
+    let src;
+    try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch (e) { src = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = URL.createObjectURL(file); }); }
+    const W0 = src.width, H0 = src.height, k = Math.min(1, 1600 / Math.max(W0, H0));
+    const w = Math.round(W0 * k), h = Math.round(H0 * k);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.drawImage(src, 0, 0, w, h);
+    const fs = Math.max(14, Math.round(w / 55)), pad = Math.round(fs * 0.5);
+    g.fillStyle = 'rgba(0,0,0,.62)'; g.fillRect(0, h - fs - pad * 2, w, fs + pad * 2);
+    g.fillStyle = '#fff'; g.font = '600 ' + fs + 'px Arial, Helvetica, sans-serif'; g.textBaseline = 'middle';
+    g.fillText(stamp, pad, h - pad - fs / 2, w - pad * 2);
+    if (src.close) src.close();
+    return { data: c.toDataURL('image/jpeg', 0.72), w, h };
+  }
+  function stampFor(a, kind) {
+    const t = new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', year: '2-digit', hour: 'numeric', minute: '2-digit' });
+    return 'LWH · ' + a.conf_no + ' · ' + (a.direction === 'IN' ? 'IN' : 'OUT') + ' · ' + a.carrier_name + ' · PO/BOL ' + a.ref_no + (a.trailer_no ? ' · TRL ' + a.trailer_no : '') + ' · ' + kindName(kind, a.direction) + ' · ' + t;
+  }
+  function photoSectionHtml(a, ed) {
+    return '<div class="ph-sec"><div class="ph-head"><div class="lbl-sm" style="margin:0">Trailer photos</div><span id="phNeed" class="ph-need"></span></div>' +
+      (ed ? '<div class="ph-kinds" id="phKinds">' + PHOTO_KINDS(a.direction).map((k, i) => '<button type="button" class="ph-kind' + (i === 1 ? ' on' : '') + '" data-k="' + k[0] + '">' + esc(k[1]) + '</button>').join('') + '</div>' +
+        '<input class="input" id="phNote" placeholder="Note for these photos (optional) — e.g. crushed corner, pallet 3" maxlength="200">' +
+        '<div class="ph-btns"><label class="btn btn-black btn-sm">📷 Take photo<input type="file" accept="image/*" capture="environment" id="phCam" hidden></label>' +
+        '<label class="btn btn-ghost btn-sm">Add from photos<input type="file" accept="image/*" multiple id="phPick" hidden></label>' +
+        '<button type="button" class="btn btn-ghost btn-sm" id="phPrint">Print photo record</button></div>'
+        : '<div class="ph-btns"><button type="button" class="btn btn-ghost btn-sm" id="phPrint">Print photo record</button></div>') +
+      '<div class="ph-grid" id="phGrid"><div class="hint">Loading photos…</div></div></div>';
+  }
+  function wirePhotos(a, m, ed) {
+    const st = { photos: [] };
+    const draw = () => {
+      const n = st.photos.length, dmg = st.photos.some((p) => p.kind === 'damage');
+      a.photos = n; a.damage = dmg;
+      const need = $('#phNeed', m.el);
+      if (need) { need.className = 'ph-need ' + (n >= PHOTO_MIN ? 'ok' : 'short'); need.textContent = n + ' of ' + PHOTO_MIN + ' required' + (n >= PHOTO_MIN ? ' ✓' : '') + (dmg ? ' · damage noted' : ''); }
+      $('#phGrid', m.el).innerHTML = n ? st.photos.map((p) =>
+        '<figure class="ph' + (p.kind === 'damage' ? ' dmg' : '') + '"><a href="' + esc(p.url || '#') + '" target="_blank" rel="noopener"><img src="' + esc(p.url || '') + '" alt="' + esc(kindName(p.kind, a.direction)) + ' photo" loading="lazy"></a>' +
+        '<figcaption><b>' + esc(kindName(p.kind, a.direction)) + '</b><br>' + esc(fmtStamp(p.taken_at)) + ' · ' + esc(p.taken_by || '') + (p.note ? '<br><i>' + esc(p.note) + '</i>' : '') + '</figcaption>' +
+        (ed ? '<button type="button" class="ph-del" data-del="' + p.id + '" title="Delete photo" aria-label="Delete photo">×</button>' : '') + '</figure>').join('')
+        : '<div class="hint">No photos yet. ' + (ed ? 'Take at least ' + PHOTO_MIN + ' — seal, trailer open and the ' + (a.direction === 'IN' ? 'product' : 'loaded trailer') + ' — plus any damage.' : '') + '</div>';
+      $$('[data-del]', m.el).forEach((b) => b.onclick = async () => {
+        if (!confirm('Delete this photo? This can\'t be undone.')) return;
+        busy(true, 'Deleting…');
+        try { const r = await photoApi({ action: 'delete', id: +b.dataset.del }); if (!r.ok) throw new Error(r.message); st.photos = st.photos.filter((p) => p.id !== +b.dataset.del); draw(); refreshCurrent(true); }
+        catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }
+      });
+    };
+    const load = async () => {
+      try { const r = await photoApi({ action: 'list', appt_id: a.id }); if (!r.ok) throw new Error(r.message); st.photos = r.photos || []; draw(); }
+      catch (e) { if (e.message !== 'signed_out') $('#phGrid', m.el).innerHTML = '<div class="note bad">Couldn\'t load photos: ' + esc(e.message) + '</div>'; }
+    };
+    if (ed) {
+      $$('.ph-kind', m.el).forEach((b) => b.onclick = () => { $$('.ph-kind', m.el).forEach((x) => x.classList.toggle('on', x === b)); });
+      const add = async (files) => {
+        files = [...(files || [])].filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name));
+        if (!files.length) return;
+        const kind = ($('.ph-kind.on', m.el) || {}).dataset ? $('.ph-kind.on', m.el).dataset.k : 'other', note = $('#phNote', m.el).value.trim();
+        let done = 0, failed = 0;
+        for (const f of files) {
+          busy(true, 'Saving photo ' + (done + failed + 1) + ' of ' + files.length + '…');
+          try {
+            const s = await shrinkPhoto(f, stampFor(a, kind));
+            const r = await photoApi({ action: 'upload', appt_id: a.id, kind, note, data: s.data, w: s.w, h: s.h });
+            if (!r.ok) throw new Error(r.message);
+            st.photos.push(r.photo); done++; draw();
+          } catch (e) { if (e.message === 'signed_out') { busy(false); return; } failed++; toast((e && e.message) || 'A photo could not be saved.', true); }
+        }
+        busy(false);
+        if (done) { toast(done + ' photo' + (done === 1 ? '' : 's') + ' saved.'); refreshCurrent(true); }
+        $('#phCam', m.el).value = ''; $('#phPick', m.el).value = '';
+      };
+      $('#phCam', m.el).onchange = (e) => add(e.target.files);
+      $('#phPick', m.el).onchange = (e) => add(e.target.files);
+    }
+    $('#phPrint', m.el).onclick = () => printPhotoRecord(a, st.photos);
+    load();
+    return st;
+  }
+  function printPhotoRecord(a, photos) {
+    if (!photos.length) { toast('No photos on this load yet.', true); return; }
+    const kv = (k, v) => v ? '<div><span>' + k + '</span><b>' + esc(v) + '</b></div>' : '';
+    const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Photo record ' + esc(a.conf_no) + '</title><style>' +
+      '@page{size:letter portrait;margin:0.4in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      'header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:4px solid #3CAF96;padding-bottom:6px;margin-bottom:10px}' +
+      '.t1{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#0D2E4A;font-weight:bold}.t2{font-size:22px;font-weight:bold;color:#0D2E4A}.r{text-align:right;font-size:11px;color:#444}' +
+      '.kv{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 14px;font-size:12px;margin-bottom:12px}.kv span{display:block;color:#666;font-size:10px;text-transform:uppercase;letter-spacing:.4px}' +
+      '.dmg-flag{background:#fde7ea;color:#9E0E26;border:1px solid #9E0E26;padding:6px 10px;font-weight:bold;font-size:12px;margin-bottom:10px}' +
+      '.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{margin:0;break-inside:avoid;page-break-inside:avoid;border:1px solid #ccc;padding:6px}figure.dmg{border:2px solid #9E0E26}' +
+      'img{width:100%;height:3.3in;object-fit:contain;background:#f2f2f2;display:block}figcaption{font-size:11px;margin-top:4px}' +
+      'footer{margin-top:12px;font-size:10px;color:#555;border-top:1px solid #ccc;padding-top:6px}.sig{display:flex;gap:40px;margin-top:18px;font-size:12px}' +
+      '.bar{position:sticky;top:0;background:#0D2E4A;color:#fff;padding:10px;text-align:center}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
+      '@media print{.bar{display:none}}@media screen{body{background:#ddd}.pg{background:#fff;width:8.5in;margin:14px auto;padding:0.4in;box-shadow:0 2px 8px rgba(0,0,0,.2)}}' +
+      '</style></head><body><div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()">Close</button></div><div class="pg">' +
+      '<header><div><div class="t1">Logistics Warehouse · Dock photo record</div><div class="t2">' + (a.direction === 'IN' ? 'Inbound' : 'Outbound') + ' · ' + esc(a.ref_no) + '</div></div>' +
+      '<div class="r">Conf # <b>' + esc(a.conf_no) + '</b><br>' + photos.length + ' photo' + (photos.length === 1 ? '' : 's') + '<br>Printed ' + esc(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</div></header>' +
+      '<div class="kv">' + kv('Appointment', fmtD(a.local_date, true) + ' ' + fmtT(a.local_time)) + kv('Carrier', a.carrier_name + (a.scac ? ' (' + a.scac + ')' : '')) + kv('PO / BOL', a.ref_no) +
+      kv('Trailer', (a.trailer_type || '') + (a.trailer_no ? ' #' + a.trailer_no : '')) + kv('Door', a.door) + kv('Driver / contact', a.contact_name) +
+      kv('Checked in', a.arrived_at ? fmtStamp(a.arrived_at) : '') + kv('Done', a.done_at ? fmtStamp(a.done_at) : '') + kv('Status', STATUS[a.status]) + '</div>' +
+      (photos.some((p) => p.kind === 'damage') ? '<div class="dmg-flag">DAMAGE NOTED — ' + photos.filter((p) => p.kind === 'damage').length + ' damage photo(s), outlined in red below.</div>' : '') +
+      '<div class="grid">' + photos.map((p) => '<figure class="' + (p.kind === 'damage' ? 'dmg' : '') + '"><img src="' + esc(p.url) + '" alt=""><figcaption><b>' + esc(kindName(p.kind, a.direction)) + '</b> · ' + esc(fmtStamp(p.taken_at)) + ' · ' + esc(p.taken_by || '') + (p.note ? '<br>' + esc(p.note) : '') + '</figcaption></figure>').join('') + '</div>' +
+      '<div class="sig"><div>Verified by: ______________________________</div><div>Date: ______________</div></div>' +
+      '<footer>8501 State Hwy 45, Fort Smith, AR · Dock 479-651-0823 · Photos stored in the LWH dock appointment record.</footer></div>' +
+      '<script>(function(){var im=[].slice.call(document.images),n=im.length,go=function(){setTimeout(function(){window.print()},300)};if(!n)return go();im.forEach(function(i){if(i.complete){if(--n===0)go()}else{i.onload=i.onerror=function(){if(--n===0)go()}}})})()<\/script></body></html>';
+    const w = window.open('', '_blank');
+    if (!w) { toast('Allow pop-ups for this site to print the photo record.', true); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  }
+
+  function photoBadge(a) {
+    const n = a.photos || 0;
+    if (a.damage) return '<span class="ph-badge dmg" title="Damage photos on this load">📷 ' + n + ' · damage</span>';
+    if (n) return '<span class="ph-badge' + (n < PHOTO_MIN && a.status === 'DONE' ? ' short' : '') + '" title="Trailer photos">📷 ' + n + '</span>';
+    return a.status === 'DONE' ? '<span class="ph-badge short" title="No photos on this load">📷 0</span>' : '';
+  }
   function printDockSheet(d, appts) {
     const live = (appts || []).filter((a) => a.status !== 'CANCELLED').sort((x, y) => x.local_time.localeCompare(y.local_time));
     const page = (dir, title, chk) => {

@@ -301,3 +301,25 @@ body.tv-mode #app { max-width: none; padding: 0; margin: 0; }
 
 .nav a.nav-link { color: #fff; text-decoration: none; font-family: var(--head); font-size: 15px; letter-spacing: .3px; padding: 14px 16px; display: inline-flex; align-items: center; border-bottom: 3px solid transparent; white-space: nowrap; background: rgba(60,175,150,.16); }
 .nav a.nav-link:hover { background: rgba(60,175,150,.32); border-bottom-color: var(--teal); }
+
+/* ---------- Trailer photos (v1.7.0) ---------- */
+.ph-sec { margin-top: 16px; border-top: 1px solid var(--line, #ddd); padding-top: 12px; }
+.ph-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.ph-need { font-size: 13px; font-weight: 700; padding: 3px 8px; border-radius: 4px; }
+.ph-need.ok { background: var(--green-tint, #e3f5ef); color: var(--green, #1e7a5f); }
+.ph-need.short { background: #fde7ea; color: #9E0E26; }
+.ph-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.ph-kind { border: 1px solid var(--line, #ccc); background: #fff; padding: 7px 11px; border-radius: 18px; font-size: 13px; cursor: pointer; }
+.ph-kind.on { background: var(--ink, #0D2E4A); color: #fff; border-color: var(--ink, #0D2E4A); }
+.ph-kind[data-k="damage"].on { background: #9E0E26; border-color: #9E0E26; }
+.ph-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 10px; }
+.ph-btns label.btn { cursor: pointer; }
+.ph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.ph { position: relative; margin: 0; border: 1px solid var(--line, #ddd); border-radius: 6px; overflow: hidden; background: #fafafa; }
+.ph.dmg { border: 2px solid #9E0E26; }
+.ph img { width: 100%; height: 110px; object-fit: cover; display: block; }
+.ph figcaption { font-size: 11px; padding: 5px 6px; line-height: 1.35; }
+.ph-del { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; font-size: 17px; line-height: 26px; cursor: pointer; padding: 0; }
+.ph-badge { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: #eef1f4; color: #333; }
+.ph-badge.short { background: #fde7ea; color: #9E0E26; }
+.ph-badge.dmg { background: #9E0E26; color: #fff; }
