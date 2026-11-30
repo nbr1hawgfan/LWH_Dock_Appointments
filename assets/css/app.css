@@ -298,3 +298,6 @@ body.tv-mode #app { max-width: none; padding: 0; margin: 0; }
 .day-full { margin-top: 16px; background: var(--gray-tint); border: 1px solid var(--line); padding: 26px 18px; text-align: center; display: flex; flex-direction: column; gap: 8px; align-items: center; font-size: 17px; }
 .day-full .e { font-size: 32px; }
 .day-full .btn { margin-top: 8px; }
+
+.nav a.nav-link { color: #fff; text-decoration: none; font-family: var(--head); font-size: 15px; letter-spacing: .3px; padding: 14px 16px; display: inline-flex; align-items: center; border-bottom: 3px solid transparent; white-space: nowrap; background: rgba(60,175,150,.16); }
+.nav a.nav-link:hover { background: rgba(60,175,150,.32); border-bottom-color: var(--teal); }

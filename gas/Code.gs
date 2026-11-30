@@ -335,8 +335,9 @@ function build_(kind, p) {
           '<td style="padding:9px 8px;border-bottom:1px solid #EDEDED;font-family:Arial,Helvetica,sans-serif;font-size:15px;">' + esc_(a.carrier_name) + '<br><span style="font-size:13px;color:#4A4A4A;">' + esc_(a.ref_no) + ' &middot; ' + esc_(a.trailer_type) + '</span></td></tr>';
       };
       var nIn = items.filter(function (a) { return a.direction === 'IN'; }).length;
-      return { subject: '[Dock] Today ' + p.pretty_date + ': ' + nIn + ' inbound, ' + (items.length - nIn) + ' outbound',
-        html: shell_('Today\'s dock schedule', NAVY, '<p style="margin:0 0 10px;">' + esc_(p.pretty_date) + ' &middot; <b>' + nIn + '</b> inbound &middot; <b>' + (items.length - nIn) + '</b> outbound</p>' +
+      var lbl2 = p.label || 'Today';
+      return { subject: '[Dock] ' + lbl2 + ' ' + p.pretty_date + ': ' + nIn + ' inbound, ' + (items.length - nIn) + ' outbound',
+        html: shell_(lbl2 + '\'s dock schedule', NAVY, '<p style="margin:0 0 10px;">' + esc_(p.pretty_date) + ' &middot; <b>' + nIn + '</b> inbound &middot; <b>' + (items.length - nIn) + '</b> outbound</p>' +
           '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:2px solid ' + DARK + ';">' + items.map(tr).join('') + '</table>' +
           button_('Open dock board', baseUrl_(p) + '?view=board', DARK)),
         text: 'Dock schedule ' + p.pretty_date + '\n\n' + items.map(function (a) { return fmtT_(a.local_time) + '  ' + a.direction + '  ' + a.carrier_name + '  ' + a.ref_no; }).join('\n') };

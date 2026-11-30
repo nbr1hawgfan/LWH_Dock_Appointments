@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '1.5.1';
+  const VERSION = '1.6.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -140,13 +140,22 @@
     } catch (e) { /* weather is a nice-to-have */ }
   }
 
+  function setTeamLinks(l) {
+    if (!Array.isArray(l)) return;
+    const same = JSON.stringify(l) === JSON.stringify(S.team.links || LS.get('team_links', []));
+    S.team.links = l; LS.set('team_links', l);
+    if (!same) renderChrome();
+  }
+
   // ---------- chrome (nav + header) ----------
   function renderChrome() {
     const nav = $('#nav');
     const items = teamMode()
       ? [['board', 'Dock Board'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['search', 'Search'], ['blocks', 'Block Time'], ['settings', 'Settings'], ['tvopen', 'Dock TV ↗']]
       : [['home', 'Home'], ['book', 'Book'], ['mine', 'My Appointments'], ['find', 'Find']];
+    const links = teamMode() ? (S.team.links || LS.get('team_links', [])) : [];
     nav.innerHTML = items.map(([v, l]) => '<button type="button" data-v="' + v + '" class="' + (S.view === v || (v === 'book' && S.view === 'details') ? 'active' : '') + '">' + l + (v === 'mine' ? mineCount() : '') + '</button>').join('') +
+      links.filter((x) => x && /^https:\/\//.test(x.url || '')).map((x) => '<a class="nav-link" href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.label || 'App') + ' ↗</a>').join('') +
       (teamMode() ? '<span class="spacer"></span><button type="button" class="logout" data-v="logout">Sign out</button>' : '');
     $$('button', nav).forEach((b) => b.onclick = () => go(b.dataset.v));
     $('#brandRight').innerHTML = teamMode()
@@ -188,12 +197,13 @@
     const mine = LS.get('mine', []).filter((x) => x.date >= ctNow().date).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     const hrs = c.hours.filter((h) => h.is_open);
     const brTxt = (c.breaks || []).map((b) => 'closed ' + fmtT(b.start) + ' – ' + fmtT(b.end) + (b.label ? ' for ' + b.label.toLowerCase() : '')).join(', ');
+    const cutTxt = c.next_day_cutoff ? 'Next-day appointments must be booked by ' + fmtT(c.next_day_cutoff) + ' the business day before.' : '';
     const hrsTxt = hrs.length ? (DOW[hrs[0].dow] + '–' + DOW[hrs[hrs.length - 1].dow] + ' · ' + fmtT(hrs[0].open) + ' – ' + fmtT(hrs[0].close) + (brTxt ? ' · ' + brTxt : '')) : '';
     app().innerHTML =
       '<div class="hero"><h1>Schedule a dock appointment</h1>' +
       '<p>Book, change or cancel your pickup or delivery in about a minute. You\'ll get a confirmation by email.</p>' +
       '<div class="addr">📍 ' + esc(c.site_address) + '</div>' +
-      (hrsTxt ? '<div class="hint" style="margin-top:4px">Dock hours: ' + esc(hrsTxt) + '</div>' : '') + entryPhoto() + mapEmbed(200) + '</div>' +
+      (hrsTxt ? '<div class="hint" style="margin-top:4px">Dock hours: ' + esc(hrsTxt) + '</div>' : '') + (cutTxt ? '<div class="hint" style="margin-top:2px"><b>' + esc(cutTxt) + '</b></div>' : '') + entryPhoto() + mapEmbed(200) + '</div>' +
       '<div class="dir-pick">' +
       '<button class="dir-btn" type="button" data-d="IN"><span class="tag">Delivering to us</span><b>Inbound</b><span>Drop off / unload at our dock</span></button>' +
       '<button class="dir-btn out" type="button" data-d="OUT"><span class="tag">Picking up from us</span><b>Outbound</b><span>Pick up / load at our dock</span></button></div>' +
@@ -260,7 +270,7 @@
       const dd = pd(d.date), cls = !d.open ? 'closed' : d.open_count ? '' : 'none';
       return '<button type="button" class="day-btn ' + cls + (d.date === b.date ? ' on' : '') + '" data-d="' + d.date + '"' + (!d.open ? ' disabled' : '') + '>' +
         '<div class="dw">' + (d.date === S.cfg.today ? 'Today' : DOW[dd.getDay()]) + '</div><div class="dn">' + dd.getDate() + '</div><div class="dm">' + MON[dd.getMonth()] + '</div>' +
-        '<div class="dc">' + (!d.open ? 'Closed' : bookable(d) ? bookable(d) + ' open' : (d.slots.length && d.slots.every((x) => x.why === 'past')) ? '—' : 'Full') + '</div></button>';
+        '<div class="dc">' + (!d.open ? 'Closed' : bookable(d) ? bookable(d) + ' open' : (d.slots.length && d.slots.every((x) => x.why === 'past')) ? '—' : dayCutoff(d) ? 'Cutoff' : 'Full') + '</div></button>';
     }).join('') + (b.loadedTo < max ? '<button type="button" class="day-btn" id="moreDays"><div class="dw">More</div><div class="dn">›</div><div class="dm">dates</div></button>' : '');
     $$('.day-btn[data-d]').forEach((x) => x.onclick = () => { b.date = x.dataset.d; b.slot = null; renderDays(); renderSlots(); });
     const m = $('#moreDays');
@@ -270,8 +280,19 @@
   // what a carrier can really still book: open times, but never more than the daily cap has left
   const bookable = (d) => (d.day_left == null ? d.open_count : Math.min(d.open_count, d.day_left));
   const dayCapped = (d) => d.day_left === 0 || (d.open_count === 0 && d.slots.some((x) => x.why === 'day_full'));
+  const dayCutoff = (d) => d.open_count === 0 && d.slots.some((x) => x.why === 'cutoff');
   function renderSlots() {
     const b = S.book, d = b.days.find((x) => x.date === b.date);
+    if (d && d.open && dayCutoff(d)) {
+      // past the next-day booking cutoff
+      const nxt = b.days.find((x) => x.date > d.date && x.open && bookable(x) > 0);
+      $('#slots').innerHTML = '<div class="day-full"><div class="e">⏰</div><b>Online booking for ' + esc(fmtD(d.date, true)) + ' has closed.</b>' +
+        '<div>' + (S.cfg.next_day_cutoff ? 'Next-day appointments must be booked by ' + esc(fmtT(S.cfg.next_day_cutoff)) + ' the business day before. ' : '') + 'For same-day help call ' + linkPhones('479-651-0823') + '.</div>' +
+        (nxt ? '<button class="btn btn-red" type="button" id="nextDay">Next open day: ' + esc(fmtD(nxt.date)) + ' ›</button>' : '') + '</div>';
+      $('#pickSum').innerHTML = ''; b.slot = null;
+      const nb = $('#nextDay'); if (nb) nb.onclick = () => { b.date = nxt.date; renderDays(); renderSlots(); };
+      return;
+    }
     if (d && d.open && dayCapped(d)) {
       // daily cap reached: don't show leftover times, they can't be booked
       const nxt = b.days.find((x) => x.date > d.date && x.open && bookable(x) > 0);
@@ -281,7 +302,7 @@
       const nb = $('#nextDay'); if (nb) nb.onclick = () => { b.date = nxt.date; renderDays(); renderSlots(); };
       return;
     }
-    const why = { full: 'Booked', blocked: 'Unavailable', too_soon: 'Too soon', past: 'Passed', too_far: '', day_full: 'Day full', break: 'Break' };
+    const why = { full: 'Booked', blocked: 'Unavailable', too_soon: 'Too soon', past: 'Passed', too_far: '', day_full: 'Day full', break: 'Break', cutoff: 'Cutoff' };
     if (!d || !d.open) { $('#slots').innerHTML = '<div class="empty"><div class="e">🚫</div>The dock is closed this day.</div>'; $('#pickSum').innerHTML = ''; return; }
     const left = d.day_left != null && d.day_left < d.open_count ? d.day_left : null;
     $('#slots').innerHTML = '<div class="lbl-sm" style="margin-top:16px">' + esc(fmtD(d.date, true)) + ' · ' + b.interval + '-minute appointments</div>' +
@@ -622,6 +643,7 @@
       const r = await trpc('appt_admin_board', { p_from: ws, p_to: addDays(ws, 6) });
       if (!r.ok) { toast(r.message, true); return; }
       S.team.data = r; S.team.role = r.me.role; LS.set('team_role', r.me.role);
+      setTeamLinks(r.settings && r.settings.team_links);
       renderBoard();
     } catch (e) { if (!quiet && e.message !== 'signed_out') $('#lanes').innerHTML = '<div class="note bad">' + esc(e.message) + '</div>'; }
   }
@@ -770,7 +792,7 @@
     const r = await rpc('appt_availability', { p_dir: dir, p_from: date, p_days: 1, p_exclude_conf: excludeConf || null, p_admin_token: S.team.token });
     const d = r.days && r.days[0];
     if (!d || !d.open || !d.slots.length) return '<option value="">Dock closed this day</option>';
-    const why = { full: 'FULL', blocked: 'BLOCKED', past: 'PAST', day_full: 'DAY FULL' };
+    const why = { full: 'FULL', blocked: 'BLOCKED', past: 'PAST', day_full: 'DAY FULL', cutoff: 'PAST CUTOFF' };
     return d.slots.map((s) => '<option value="' + esc(s.start) + '"' + (s.t === cur ? ' selected' : '') + '>' + fmtT(s.t) + (s.ok ? '' : ' — ' + (why[s.why] || s.why)) + '</option>').join('');
   }
   async function teamMoveModal(a) {
@@ -1236,6 +1258,8 @@
       '<div class="field"><label>Appointment length</label><div class="seg" id="ivSeg">' + [15, 20, 30, 60].map((v) => '<button type="button" data-v="' + v + '" class="' + (s.interval_min === v ? 'on' : '') + '"' + dis + '>' + v + ' min</button>').join('') + '</div>' +
       '<div class="hint">30 = on the hour and half hour · 20 = three per hour · 15 = four per hour. Existing appointments keep their times.</div></div>' +
       '<div class="row-2">' + num('cap_in', 'Inbound trucks per slot', s.cap_in, 'Doors in use at once', 0, 20) + num('cap_out', 'Outbound trucks per slot', s.cap_out, '', 0, 20) + '</div>' +
+      '<div class="field"><label>Book next-day by</label><input class="input" type="time" name="next_day_cutoff" value="' + esc(s.next_day_cutoff || '') + '" step="900"' + dis + '>' +
+      '<div class="hint">Carriers must book (or move into) a day by this time on the business day before. Monday closes Friday at this time. Leave blank to turn off. At this time the team gets tomorrow\'s schedule by email.</div></div>' +
       '<div class="row-2">' + num('lead_hours', 'Minimum notice (hours)', s.lead_hours, 'How soon carriers can book', 0, 168) + num('change_cutoff_hours', 'Change cutoff (hours)', s.change_cutoff_hours, 'No online changes inside this', 0, 168) + '</div>' +
       '<div class="row-2">' + num('daily_max_in', 'Max inbound per day', s.daily_max_in, '0 = no daily limit', 0, 500) + num('daily_max_out', 'Max outbound per day', s.daily_max_out, '0 = no daily limit', 0, 500) + '</div>' +
       num('daily_max_total', 'Max total per day (in + out)', s.daily_max_total, '0 = no limit. Use if one crew works both.', 0, 1000) +
@@ -1259,6 +1283,7 @@
       '<div class="field"><label>Map pin longitude</label><input class="input" name="site_lng" value="' + esc(s.site_lng) + '"' + dis + '></div></div>' +
       '<div class="hint" style="margin:-6px 0 12px">Where map and directions links point. In Google Maps, right-click the dock entrance to copy its coordinates.</div>' +
             '<div class="field"><label>Arrival instructions</label><textarea class="input" name="instructions" rows="3"' + dis + '>' + esc(s.instructions) + '</textarea></div>' +
+      '<div class="field"><label>Team app links (menu buttons)</label><textarea class="input" name="links_txt" rows="2"' + dis + '>' + esc((s.team_links || []).map((x) => x.label + ' | ' + x.url).join('\n')) + '</textarea><div class="hint">One per line: Label | https://address. Shown in the team menu for everyone signed in (including ArcBest view-only users).</div></div>' +
       '<div class="field"><label>App link (used in emails)</label><input class="input" name="app_url" value="' + esc(s.app_url) + '"' + dis + '></div></div></div>' +
       '</div>' + (ed ? '<button class="btn btn-red" type="submit" style="margin-bottom:20px">Save settings</button>' : '') + '</form>' +
       '<div class="grid grid-2"><div class="card"><div class="card-head"><h2>Team users</h2></div><div class="card-body flush" id="uList"></div>' +
@@ -1282,6 +1307,9 @@
       e.preventDefault();
       const p = Object.fromEntries(new FormData($('#fSet')).entries());
       p.interval_min = iv;
+      const lt = String(p.links_txt || ''); delete p.links_txt;
+      p.team_links = lt.split('\n').map((x) => x.trim()).filter(Boolean).map((x) => { const i = x.indexOf('|'); return i < 0 ? { label: 'App', url: x } : { label: x.slice(0, i).trim(), url: x.slice(i + 1).trim() }; });
+      if (p.team_links.some((x) => !/^https:\/\//.test(x.url))) { toast('Each team app link needs a full https:// address.', true); return; }
       const bt = String(p.breaks_txt || '').trim(); delete p.breaks_txt;
       p.breaks = [];
       for (const part of bt ? bt.split(',') : []) {
