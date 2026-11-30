@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '1.5.0';
+  const VERSION = '1.5.1';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -240,7 +240,7 @@
     $('#firstAvail').onclick = firstAvailable;
     try {
       if (!b.days.length) await loadDays(S.cfg.today, 14);
-      if (!b.date) { const f = b.days.find((d) => d.open_count > 0); b.date = f ? f.date : b.days[0].date; }
+      if (!b.date) { const f = b.days.find((d) => bookable(d) > 0); b.date = f ? f.date : b.days[0].date; }
       renderDays(); renderSlots();
     } catch (e) { $('#days').innerHTML = '<div class="note bad">' + esc(e.message) + '</div>'; }
   }
@@ -260,18 +260,32 @@
       const dd = pd(d.date), cls = !d.open ? 'closed' : d.open_count ? '' : 'none';
       return '<button type="button" class="day-btn ' + cls + (d.date === b.date ? ' on' : '') + '" data-d="' + d.date + '"' + (!d.open ? ' disabled' : '') + '>' +
         '<div class="dw">' + (d.date === S.cfg.today ? 'Today' : DOW[dd.getDay()]) + '</div><div class="dn">' + dd.getDate() + '</div><div class="dm">' + MON[dd.getMonth()] + '</div>' +
-        '<div class="dc">' + (!d.open ? 'Closed' : d.open_count ? d.open_count + ' open' : (d.slots.length && d.slots.every((x) => x.why === 'past')) ? '—' : 'Full') + '</div></button>';
+        '<div class="dc">' + (!d.open ? 'Closed' : bookable(d) ? bookable(d) + ' open' : (d.slots.length && d.slots.every((x) => x.why === 'past')) ? '—' : 'Full') + '</div></button>';
     }).join('') + (b.loadedTo < max ? '<button type="button" class="day-btn" id="moreDays"><div class="dw">More</div><div class="dn">›</div><div class="dm">dates</div></button>' : '');
     $$('.day-btn[data-d]').forEach((x) => x.onclick = () => { b.date = x.dataset.d; b.slot = null; renderDays(); renderSlots(); });
     const m = $('#moreDays');
     if (m) m.onclick = async () => { m.disabled = true; try { await loadDays(addDays(b.loadedTo, 1), 14); renderDays(); $('#days').scrollLeft = 1e6; } catch (e) { toast(e.message, true); } };
     const on = $('.day-btn.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
+  // what a carrier can really still book: open times, but never more than the daily cap has left
+  const bookable = (d) => (d.day_left == null ? d.open_count : Math.min(d.open_count, d.day_left));
+  const dayCapped = (d) => d.day_left === 0 || (d.open_count === 0 && d.slots.some((x) => x.why === 'day_full'));
   function renderSlots() {
     const b = S.book, d = b.days.find((x) => x.date === b.date);
+    if (d && d.open && dayCapped(d)) {
+      // daily cap reached: don't show leftover times, they can't be booked
+      const nxt = b.days.find((x) => x.date > d.date && x.open && bookable(x) > 0);
+      $('#slots').innerHTML = '<div class="day-full"><div class="e">📅</div><b>' + DIRNAME[b.dir] + ' is fully booked for ' + esc(fmtD(d.date, true)) + '.</b><div>Please pick another day.</div>' +
+        (nxt ? '<button class="btn btn-red" type="button" id="nextDay">Next open day: ' + esc(fmtD(nxt.date)) + ' ›</button>' : '') + '</div>';
+      $('#pickSum').innerHTML = ''; b.slot = null;
+      const nb = $('#nextDay'); if (nb) nb.onclick = () => { b.date = nxt.date; renderDays(); renderSlots(); };
+      return;
+    }
     const why = { full: 'Booked', blocked: 'Unavailable', too_soon: 'Too soon', past: 'Passed', too_far: '', day_full: 'Day full', break: 'Break' };
     if (!d || !d.open) { $('#slots').innerHTML = '<div class="empty"><div class="e">🚫</div>The dock is closed this day.</div>'; $('#pickSum').innerHTML = ''; return; }
+    const left = d.day_left != null && d.day_left < d.open_count ? d.day_left : null;
     $('#slots').innerHTML = '<div class="lbl-sm" style="margin-top:16px">' + esc(fmtD(d.date, true)) + ' · ' + b.interval + '-minute appointments</div>' +
+      (left ? '<div class="note warn" style="margin-top:8px">Only <b>' + left + '</b> ' + DIRNAME[b.dir].toLowerCase() + ' appointment' + (left === 1 ? '' : 's') + ' left this day — book soon.</div>' : '') +
       '<div class="slots" style="margin-top:8px">' + d.slots.map((s) => s.ok
         ? '<button type="button" class="slot' + (b.slot && b.slot.start === s.start ? ' on' : '') + '" data-s="' + esc(s.start) + '" data-t="' + s.t + '">' + fmtT(s.t) + '</button>'
         : '<button type="button" class="slot no" disabled>' + fmtT(s.t) + '<small>' + (why[s.why] || 'Unavailable') + '</small></button>').join('') + '</div>' +
@@ -290,8 +304,8 @@
     const b = S.book, max = addDays(S.cfg.today, S.cfg.max_days_ahead);
     busy(true, 'Finding the first open time…');
     try {
-      let f = b.days.find((d) => d.open_count > 0);
-      while (!f && b.loadedTo < max) { await loadDays(addDays(b.loadedTo, 1), 14); f = b.days.find((d) => d.open_count > 0); }
+      let f = b.days.find((d) => bookable(d) > 0);
+      while (!f && b.loadedTo < max) { await loadDays(addDays(b.loadedTo, 1), 14); f = b.days.find((d) => bookable(d) > 0); }
       if (!f) { toast('No open times in the booking window. Please call the office.', true); return; }
       const s = f.slots.find((x) => x.ok);
       b.date = f.date; b.slot = { start: s.start, t: s.t, date: f.date };
