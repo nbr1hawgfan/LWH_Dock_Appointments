@@ -118,10 +118,11 @@ function syncOne_(cal, a) {
   if (a.cal_event_id) { try { ev = cal.getEventById(a.cal_event_id); } catch (e) { ev = null; } }
   if (a.status === 'CANCELLED') { if (ev) ev.deleteEvent(); return ''; }
   var st = new Date(a.start_at), en = new Date(st.getTime() + (a.slot_minutes || 30) * 60000);
-  var title = (a.direction === 'IN' ? 'IN' : 'OUT') + ' · ' + a.carrier_name + ' · ' + a.ref_no +
+  var title = (a.direction === 'IN' ? 'IN' : 'OUT') + ' · ' + carrier_(a) + ' · ' + a.ref_no +
     (a.door ? ' · Door ' + a.door : '') + (STATUS_[a.status] ? ' [' + STATUS_[a.status] + ']' : '');
   var desc = [dirName_(a.direction) + ' appointment ' + a.conf_no, 'PO/BOL: ' + a.ref_no, 'Trailer: ' + a.trailer_type + (a.trailer_no ? ' #' + a.trailer_no : ''),
-    'Carrier: ' + a.carrier_name + (a.scac ? ' (' + a.scac + ')' : ''), 'Contact: ' + a.contact_name + (a.phone ? ' · ' + a.phone : ''),
+    'Carrier: ' + carrierLong_(a) + (a.scac ? ' (' + a.scac + ')' : ''), 'Contact: ' + a.contact_name + (a.phone ? ' · ' + a.phone : ''),
+    (a.driver_name || a.driver_phone) ? 'Driver: ' + [a.driver_name, a.driver_phone].filter(String).join(' · ') : '',
     a.email ? 'Email: ' + a.email : '', a.notes ? 'Carrier notes: ' + a.notes : '', a.team_notes ? 'Team notes: ' + a.team_notes : '',
     'Booked by: ' + (a.booked_by === 'carrier' ? 'carrier online' : a.booked_by)].filter(String).join('\n');
   if (!ev) ev = cal.createEvent(title, st, en, { location: SITE_ADDRESS, description: desc });
@@ -133,6 +134,12 @@ function syncOne_(cal, a) {
 // ---------------------------------------------------------------- formatting
 function esc_(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 function dirName_(d) { return d === 'IN' ? 'Inbound' : 'Outbound'; }
+// Real trucking company (entered by LWH at check-in) when it differs from the name on the booking (often a broker)
+function carrier_(a) { return a.actual_carrier || a.carrier_name; }
+function carrierLong_(a) {
+  return a.actual_carrier && String(a.actual_carrier).toLowerCase() !== String(a.carrier_name || '').toLowerCase()
+    ? a.actual_carrier + ' (booked by ' + a.carrier_name + ')' : a.carrier_name;
+}
 function fmtT_(t) { var p = String(t).split(':'), h = +p[0], ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return h + ':' + p[1] + ' ' + ap; }
 function baseUrl_(p) { return String(p.manage_url || p.app_url || '').split('?')[0]; }
 
@@ -200,15 +207,15 @@ function wmsEmail_(p) {
   var table = function (title, list, color) {
     return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:bold;margin:18px 0 6px;color:' + color + ';">' + title + ' (' + list.length + ')</div>' +
       (list.length ? '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #E2E2E2;"><tr>' + th('Time') + th('PO / BOL') + th('Origin / Model / Qty') + th('Carrier') + th('Trailer') + th('Conf #') + '</tr>' +
-        list.map(function (a) { return '<tr>' + td(fmtT_(a.local_time), true) + td(a.ref_no, true) + td(shipTxt_(a.ship) || 'No shipment info', !!shipTxt_(a.ship)) + td(a.carrier_name + (a.scac ? ' (' + a.scac + ')' : '')) + td(a.trailer_type + (a.trailer_no ? ' #' + a.trailer_no : '')) + td(a.conf_no) + '</tr>'; }).join('') + '</table>'
+        list.map(function (a) { return '<tr>' + td(fmtT_(a.local_time), true) + td(a.ref_no, true) + td(shipTxt_(a.ship) || 'No shipment info', !!shipTxt_(a.ship)) + td(carrierLong_(a) + (a.scac ? ' (' + a.scac + ')' : '')) + td(a.trailer_type + (a.trailer_no ? ' #' + a.trailer_no : '')) + td(a.conf_no) + '</tr>'; }).join('') + '</table>'
         : '<p style="margin:0;color:#767676;font-size:15px;">None booked.</p>');
   };
   var sj = function (a, k) { return (a.ship || []).map(function (s) { return s[k]; }).join('; '); };
-  var csv = [['Date', 'Time', 'Direction', 'PO/BOL', 'Origin', 'Model', 'Qty', 'Carrier', 'SCAC', 'Trailer type', 'Trailer #', 'Confirmation', 'Status', 'Notes']].concat(items.map(function (a) {
-    return [p.date, fmtT_(a.local_time), dirName_(a.direction), a.ref_no, sj(a, 'origin'), sj(a, 'model'), sj(a, 'qty'), a.carrier_name, a.scac, a.trailer_type, a.trailer_no, a.conf_no, a.status, a.notes];
+  var csv = [['Date', 'Time', 'Direction', 'PO/BOL', 'Origin', 'Model', 'Qty', 'Carrier', 'SCAC', 'Trailer type', 'Trailer #', 'Confirmation', 'Status', 'Notes', 'Actual carrier']].concat(items.map(function (a) {
+    return [p.date, fmtT_(a.local_time), dirName_(a.direction), a.ref_no, sj(a, 'origin'), sj(a, 'model'), sj(a, 'qty'), a.carrier_name, a.scac, a.trailer_type, a.trailer_no, a.conf_no, a.status, a.notes, a.actual_carrier || ''];
   })).map(function (r) { return r.map(function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
-  var text = 'Loads to build - ' + p.pretty_date + '\n\nINBOUND (' + ins.length + ')\n' + ins.map(function (a) { return fmtT_(a.local_time) + '  ' + a.ref_no + '  ' + (shipTxt_(a.ship) ? shipTxt_(a.ship) + '  ' : '') + a.carrier_name; }).join('\n') +
-    '\n\nOUTBOUND (' + outs.length + ')\n' + outs.map(function (a) { return fmtT_(a.local_time) + '  ' + a.ref_no + '  ' + a.carrier_name; }).join('\n');
+  var text = 'Loads to build - ' + p.pretty_date + '\n\nINBOUND (' + ins.length + ')\n' + ins.map(function (a) { return fmtT_(a.local_time) + '  ' + a.ref_no + '  ' + (shipTxt_(a.ship) ? shipTxt_(a.ship) + '  ' : '') + carrierLong_(a); }).join('\n') +
+    '\n\nOUTBOUND (' + outs.length + ')\n' + outs.map(function (a) { return fmtT_(a.local_time) + '  ' + a.ref_no + '  ' + carrierLong_(a); }).join('\n');
   return {
     subject: '[WMS] Loads to build - ' + p.pretty_date + ': ' + ins.length + ' inbound, ' + outs.length + ' outbound',
     html: shell_('Loads to build in WMS', NAVY, '<p style="margin:0 0 4px;"><b>' + esc_(p.pretty_date) + '</b> &middot; ' + ins.length + ' inbound &middot; ' + outs.length + ' outbound</p>' +
@@ -249,7 +256,7 @@ function dockSheetPdf_(p) {
     var j = function (a, k) { return (a.ship || []).map(function (s) { return s[k]; }).filter(function (v) { return v !== '' && v != null; }).join(' / '); };
     var rows = [[d[2] + ' ✓', 'Time', 'PO / BOL', 'Origin', 'Model', 'Qty', 'Carrier', 'Trailer', 'Door', 'Time ' + d[2].toLowerCase(), 'Initials', 'Conf #']];
     list.forEach(function (a) {
-      rows.push(['☐', fmtT_(a.local_time), a.ref_no, j(a, 'origin'), j(a, 'model'), String(j(a, 'qty')), a.carrier_name, a.trailer_type + (a.trailer_no ? ' #' + a.trailer_no : ''), '', '', '', a.conf_no]);
+      rows.push(['☐', fmtT_(a.local_time), a.ref_no, j(a, 'origin'), j(a, 'model'), String(j(a, 'qty')), carrierLong_(a), a.trailer_type + (a.trailer_no ? ' #' + a.trailer_no : ''), '', '', '', a.conf_no]);
     });
     if (!list.length) rows.push(['', '', 'None booked', '', '', '', '', '', '', '', '', '']);
     var t = body.appendTable(rows);
@@ -332,7 +339,7 @@ function build_(kind, p) {
         var c = a.direction === 'OUT' ? AMBER : BLUE;
         return '<tr><td style="padding:9px 8px;border-bottom:1px solid #EDEDED;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:bold;white-space:nowrap;">' + fmtT_(a.local_time) + '</td>' +
           '<td style="padding:9px 8px;border-bottom:1px solid #EDEDED;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:bold;color:' + c + ';">' + (a.direction === 'IN' ? 'IN' : 'OUT') + '</td>' +
-          '<td style="padding:9px 8px;border-bottom:1px solid #EDEDED;font-family:Arial,Helvetica,sans-serif;font-size:15px;">' + esc_(a.carrier_name) + '<br><span style="font-size:13px;color:#4A4A4A;">' + esc_(a.ref_no) + ' &middot; ' + esc_(a.trailer_type) + '</span></td></tr>';
+          '<td style="padding:9px 8px;border-bottom:1px solid #EDEDED;font-family:Arial,Helvetica,sans-serif;font-size:15px;">' + esc_(carrierLong_(a)) + '<br><span style="font-size:13px;color:#4A4A4A;">' + esc_(a.ref_no) + ' &middot; ' + esc_(a.trailer_type) + '</span></td></tr>';
       };
       var nIn = items.filter(function (a) { return a.direction === 'IN'; }).length;
       var lbl2 = p.label || 'Today';
@@ -340,7 +347,7 @@ function build_(kind, p) {
         html: shell_(lbl2 + '\'s dock schedule', NAVY, '<p style="margin:0 0 10px;">' + esc_(p.pretty_date) + ' &middot; <b>' + nIn + '</b> inbound &middot; <b>' + (items.length - nIn) + '</b> outbound</p>' +
           '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:2px solid ' + DARK + ';">' + items.map(tr).join('') + '</table>' +
           button_('Open dock board', baseUrl_(p) + '?view=board', DARK)),
-        text: 'Dock schedule ' + p.pretty_date + '\n\n' + items.map(function (a) { return fmtT_(a.local_time) + '  ' + a.direction + '  ' + a.carrier_name + '  ' + a.ref_no; }).join('\n') };
+        text: 'Dock schedule ' + p.pretty_date + '\n\n' + items.map(function (a) { return fmtT_(a.local_time) + '  ' + a.direction + '  ' + carrierLong_(a) + '  ' + a.ref_no; }).join('\n') };
   }
   if (kind === 'wms') return wmsEmail_(p);
   throw new Error('Unknown email kind: ' + kind);

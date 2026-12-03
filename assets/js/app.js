@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '1.7.1';
+  const VERSION = '1.8.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -615,6 +615,10 @@
     return r;
   }
   const canEdit = () => S.team.role === 'admin';
+  // real trucking company (entered by LWH at check-in) vs. the name on the booking (often a broker)
+  const carrierOf = (a) => a.actual_carrier || a.carrier_name;
+  const carrierLong = (a) => a.actual_carrier && a.actual_carrier.toLowerCase() !== String(a.carrier_name || '').toLowerCase() ? a.actual_carrier + ' (booked by ' + a.carrier_name + ')' : a.carrier_name;
+  const telLink = (p) => p ? '<a href="tel:' + esc(p.replace(/[^\d+]/g, '')) + '">' + esc(p) + '</a>' : '';
 
   function weekStart(d) { const x = pd(d); x.setDate(x.getDate() - x.getDay()); return ds(x); }
   async function vBoard() {
@@ -623,7 +627,7 @@
     app().innerHTML = '<div class="board-ctrl"><button class="btn btn-ghost btn-sm" type="button" id="bPrev">‹</button><div class="date-lbl" id="bLbl">' + esc(fmtD(d, true)) + '</div>' +
       '<button class="btn btn-ghost btn-sm" type="button" id="bNext">›</button><button class="btn btn-ghost btn-sm" type="button" id="bToday">Today</button>' +
       '<input class="input" type="date" id="bDate" value="' + d + '" style="width:auto;padding:7px 10px">' +
-      '<span style="flex:1"></span><button class="btn btn-ghost btn-sm" type="button" id="bPrint">Print dock sheet</button><button class="btn btn-ghost btn-sm" type="button" id="bWms">Email WMS list</button><label class="switch"><input type="checkbox" id="bCan" ' + (S.team.showCancelled ? 'checked' : '') + '> Show cancelled</label>' +
+      '<span style="flex:1"></span><button class="btn btn-ghost btn-sm" type="button" id="bPrint">Print dock sheet</button><button class="btn btn-ghost btn-sm" type="button" id="bCheckin">Print check-in sheet</button><button class="btn btn-ghost btn-sm" type="button" id="bWms">Email WMS list</button><label class="switch"><input type="checkbox" id="bCan" ' + (S.team.showCancelled ? 'checked' : '') + '> Show cancelled</label>' +
       (canEdit() ? '<button class="btn btn-red btn-sm" type="button" id="bBook">+ Book</button>' : '') + '</div>' +
       '<div class="week" id="week"></div><div class="tiles" id="tiles"></div><div id="lanes"><div class="skel" style="height:300px"></div></div>';
     const move = (n) => { S.team.date = addDays(S.team.date, n); vBoard(); };
@@ -633,6 +637,7 @@
     $('#bCan').onchange = (e) => { S.team.showCancelled = e.target.checked; renderBoard(); };
     const bb = $('#bBook'); if (bb) bb.onclick = () => teamBookModal({ date: S.team.date });
     $('#bWms').onclick = () => wmsModal(S.team.date);
+    $('#bCheckin').onclick = () => printCheckinSheet(S.team.date, ((S.team.data && S.team.data.appointments) || []).filter((a) => a.local_date === S.team.date));
     $('#bPrint').onclick = () => printDockSheet(S.team.date, ((S.team.data && S.team.data.appointments) || []).filter((a) => a.local_date === S.team.date));
     await refreshBoard();
     S.team.timer = setInterval(() => { if (document.visibilityState === 'visible' && !$('#modalHost').innerHTML) refreshBoard(true); }, 30000);
@@ -727,7 +732,7 @@
   function bkHtml(a, d, now) {
     const late = a.status === 'BOOKED' && d === now.date && now.min > toMin(a.local_time) + 30;
     return '<button type="button" class="bk ' + a.direction + ' ' + a.status + (late ? ' late' : '') + '" data-id="' + a.id + '">' +
-      '<div class="c">' + esc(a.carrier_name) + '</div><div class="r">' + esc(a.ref_no) + ' · ' + esc(a.trailer_type) + (a.local_time.slice(3) !== '00' && a.local_time.slice(3) !== '30' ? ' · ' + fmtT(a.local_time) : '') + '</div>' +
+      '<div class="c">' + esc(carrierOf(a)) + '</div><div class="r">' + esc(a.ref_no) + ' · ' + esc(a.trailer_type) + (a.local_time.slice(3) !== '00' && a.local_time.slice(3) !== '30' ? ' · ' + fmtT(a.local_time) : '') + '</div>' +
       (a.ship && a.ship.length ? '<div class="ship-line">' + esc(shipTxt(a.ship)) + '</div>' : '') +
       '<div class="m"><span class="st st-' + (late ? 'LATE' : a.status) + '">' + (late ? 'Late' : STATUS[a.status]) + '</span>' + (a.door ? '<span class="door">Door ' + esc(a.door) + '</span>' : '') + photoBadge(a) + '</div></button>';
   }
@@ -742,37 +747,43 @@
   async function apptModal(id) {
     const a = findAppt(id);
     if (!a) return;
-    const ed = canEdit();
-    const tel = a.phone ? '<a href="tel:' + esc(a.phone.replace(/[^\d+]/g, '')) + '">' + esc(a.phone) + '</a>' : '';
+    const ed = canEdit();   // admin: reschedule / cancel / no-show. Every team user: details, check-in, door, status through Done.
     const m = modal(a.conf_no + ' · ' + DIRNAME[a.direction],
       '<div style="font-family:var(--head);font-size:22px;font-weight:600">' + esc(fmtD(a.local_date, true)) + ' · ' + fmtT(a.local_time) + '</div>' +
       '<div style="margin:6px 0 10px"><span class="st st-' + a.status + '">' + STATUS[a.status] + '</span> <span class="hint">Booked by ' + esc(a.booked_by === 'carrier' ? 'carrier online' : a.booked_by) + (a.reschedule_count ? ' · moved ' + a.reschedule_count + '×' : '') + '</span></div>' +
-      '<dl class="kv"><dt>Carrier</dt><dd>' + esc(a.carrier_name) + (a.scac ? ' (' + esc(a.scac) + ')' : '') + '</dd><dt>PO / BOL</dt><dd><b>' + esc(a.ref_no) + '</b></dd><dt>Trailer</dt><dd>' + esc(a.trailer_type) + '</dd>' +
-      '<dt>Contact</dt><dd>' + esc(a.contact_name) + (tel ? ' · ' + tel : '') + '</dd>' + (a.email ? '<dt>Email</dt><dd><a href="mailto:' + esc(a.email) + '">' + esc(a.email) + '</a></dd>' : '') +
+      '<dl class="kv"><dt>PO / BOL</dt><dd><b>' + esc(a.ref_no) + '</b></dd><dt>Booked as</dt><dd>' + esc(a.carrier_name) + (a.scac ? ' (' + esc(a.scac) + ')' : '') + '</dd><dt>Trailer</dt><dd>' + esc(a.trailer_type) + '</dd>' +
+      '<dt>Contact</dt><dd>' + esc(a.contact_name) + (a.phone ? ' · ' + telLink(a.phone) : '') + '</dd>' + (a.email ? '<dt>Email</dt><dd><a href="mailto:' + esc(a.email) + '">' + esc(a.email) + '</a></dd>' : '') +
       (a.ship && a.ship.length ? '<dt>ArcBest shipment</dt><dd>' + a.ship.map((s) => '<b>' + esc(s.origin) + '</b> · ' + esc(s.model) + ' × ' + esc(s.qty) + (s.ext_ref ? ' <span class="hint">(trailer ' + esc(s.ext_ref) + ')</span>' : '')).join('<br>') + '</dd>'
         : '<dt>ArcBest shipment</dt><dd class="hint">No shipment info uploaded for this PO/BOL yet</dd>') +
       (a.notes ? '<dt>Carrier notes</dt><dd>' + esc(a.notes) + '</dd>' : '') + (a.cancel_reason && a.status === 'CANCELLED' ? '<dt>Cancel reason</dt><dd>' + esc(a.cancel_reason) + '</dd>' : '') +
       (a.arrived_at ? '<dt>Checked in</dt><dd>' + esc(fmtStamp(a.arrived_at)) + '</dd>' : '') + (a.done_at ? '<dt>Done</dt><dd>' + esc(fmtStamp(a.done_at)) + '</dd>' : '') + '</dl>' +
-      (ed ? '<div class="row-2" style="margin-top:14px"><div class="field"><label>Door</label><select class="input" id="mDoor">' + doorOptions(a.direction, a.door) + '</select></div>' +
-        '<div class="field"><label>Trailer #</label><input class="input" id="mTrl" value="' + esc(a.trailer_no) + '" autocapitalize="characters"></div></div>' +
-        '<div class="field"><label>Team notes (not shown to carrier)</label><textarea class="input" id="mNotes" rows="2">' + esc(a.team_notes || '') + '</textarea></div>' +
-        photoSectionHtml(a, ed) + '<div class="lbl-sm" style="margin-top:14px">Update status</div><div class="status-btns">' +
-        (a.status === 'BOOKED' || a.status === 'NO_SHOW' ? '<button class="btn btn-black" data-s="ARRIVED" type="button">Checked in</button>' : '') +
-        (['BOOKED', 'ARRIVED'].includes(a.status) ? '<button class="btn btn-red" data-s="AT_DOOR" type="button">At door</button>' : '') +
-        (['ARRIVED', 'AT_DOOR'].includes(a.status) ? '<button class="btn btn-green" data-s="DONE" type="button">Done</button>' : '') +
-        (a.status === 'BOOKED' ? '<button class="btn btn-ghost" data-s="NO_SHOW" type="button">No-show</button>' : '') +
-        (a.status !== 'BOOKED' && a.status !== 'CANCELLED' ? '<button class="btn btn-ghost" data-s="BOOKED" type="button">Back to booked</button>' : '') +
-        (a.status !== 'CANCELLED' && a.status !== 'DONE' ? '<button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">✕ Cancel load</button>' : '') + '</div>' : '') +
-      (ed ? '' : photoSectionHtml(a, ed)) +
+      '<div class="lbl-sm" style="margin-top:14px">Driver check-in</div>' +
+      '<div class="field"><label>Trucking company (actual carrier, if different from the booking)</label><input class="input" id="mAct" value="' + esc(a.actual_carrier || '') + '" placeholder="' + esc(a.carrier_name) + '"></div>' +
+      '<div class="row-2"><div class="field"><label>Driver name</label><input class="input" id="mDrv" value="' + esc(a.driver_name || '') + '"></div>' +
+      '<div class="field"><label>Driver phone</label><input class="input" id="mDph" type="tel" value="' + esc(a.driver_phone || '') + '"></div></div>' +
+      '<div class="row-2"><div class="field"><label>Trailer #</label><input class="input" id="mTrl" value="' + esc(a.trailer_no) + '" autocapitalize="characters"></div>' +
+      '<div class="field"><label>Dock door</label><select class="input" id="mDoor">' + doorOptions(a.direction, a.door) + '</select></div></div>' +
+      '<div class="field"><label>Team notes (not shown to carrier)</label><textarea class="input" id="mNotes" rows="2">' + esc(a.team_notes || '') + '</textarea></div>' +
+      photoSectionHtml(a, ed) + '<div class="lbl-sm" style="margin-top:14px">Update status</div><div class="status-btns">' +
+      (a.status === 'BOOKED' || a.status === 'NO_SHOW' ? '<button class="btn btn-black" data-s="ARRIVED" type="button">Checked in</button>' : '') +
+      (['BOOKED', 'ARRIVED', 'NO_SHOW'].includes(a.status) ? '<button class="btn btn-red" data-s="AT_DOOR" type="button">At door</button>' : '') +
+      (['ARRIVED', 'AT_DOOR'].includes(a.status) ? '<button class="btn btn-green" data-s="DONE" type="button">Done</button>' : '') +
+      (ed && a.status === 'BOOKED' ? '<button class="btn btn-ghost" data-s="NO_SHOW" type="button">No-show</button>' : '') +
+      (ed && a.status !== 'BOOKED' && a.status !== 'CANCELLED' ? '<button class="btn btn-ghost" data-s="BOOKED" type="button">Back to booked</button>' : '') +
+      (ed && a.status !== 'CANCELLED' && a.status !== 'DONE' ? '<button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">✕ Cancel load</button>' : '') + '</div>' +
       '<div style="margin-top:16px"><button class="btn btn-ghost btn-sm" type="button" id="mHist">Show history &amp; emails</button><div id="histBox" class="hist"></div></div>',
-    '<button class="btn btn-ghost" type="button" id="mClose">Close</button>' + (ed ? '<button class="btn btn-ghost" type="button" id="mMove">Reschedule</button><button class="btn btn-black" type="button" id="mSave">Save</button>' : ''), true);
+    '<button class="btn btn-ghost" type="button" id="mClose">Close</button><button class="btn btn-ghost" type="button" id="mEdit">Edit details</button>' +
+      (ed ? '<button class="btn btn-ghost" type="button" id="mMove">Reschedule</button>' : '') + '<button class="btn btn-black" type="button" id="mSave">Save</button>', true);
     $('#mClose', m.el).onclick = () => m.close();
+    $('#mDph').addEventListener('input', (e) => { e.target.value = fmtPhone(e.target.value); });
+    $('#mTrl').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); });
     const ph = wirePhotos(a, m, ed);
     const save = async (extra) => {
-      const p = Object.assign({ door: $('#mDoor').value, team_notes: $('#mNotes').value, trailer_no: $('#mTrl').value }, extra || {});
+      const p = Object.assign({ door: $('#mDoor').value, team_notes: $('#mNotes').value, trailer_no: $('#mTrl').value,
+        actual_carrier: $('#mAct').value, driver_name: $('#mDrv').value, driver_phone: $('#mDph').value }, extra || {});
       if (p.status === 'DONE' && ph.photos.length < PHOTO_MIN &&
           !confirm('This load has ' + ph.photos.length + ' photo' + (ph.photos.length === 1 ? '' : 's') + '. Inbound and outbound loads need at least ' + PHOTO_MIN + '.\n\nMark it done anyway?')) return;
-      if (p.status === 'AT_DOOR' && !p.door) { toast('Pick a door first.', true); $('#mDoor').focus(); return; }
+      if (p.status === 'AT_DOOR' && !p.door) { toast('Pick a dock door first.', true); $('#mDoor').focus(); return; }
       if (p.status === 'CANCELLED') { const why = prompt('Cancel this load?\n\nReason (the carrier will see this):', 'Cancelled by LWH'); if (why === null) return; p.reason = why; }
       busy(true, 'Saving…');
       try {
@@ -781,15 +792,50 @@
         m.close(); toast(p.status ? 'Marked ' + STATUS[p.status].toLowerCase() + '.' : 'Saved.'); await refreshCurrent(true);
       } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }
     };
-    if (ed) {
-      $$('.status-btns [data-s]', m.el).forEach((b) => b.onclick = () => save({ status: b.dataset.s }));
-      $('#mSave', m.el).onclick = () => save();
-      $('#mMove', m.el).onclick = () => { m.close(); teamMoveModal(a); };
-    }
+    $$('.status-btns [data-s]', m.el).forEach((b) => b.onclick = () => save({ status: b.dataset.s }));
+    $('#mSave', m.el).onclick = () => save();
+    $('#mEdit', m.el).onclick = () => { m.close(); editDetailsModal(a); };
+    if (ed) $('#mMove', m.el).onclick = () => { m.close(); teamMoveModal(a); };
+    const FIELD = { ref_no: 'PO/BOL', carrier_name: 'Booked as', trailer_type: 'Trailer type', scac: 'SCAC', contact_name: 'Contact', phone: 'Phone', email: 'Email', notes: 'Carrier notes', actual_carrier: 'Trucking co.', driver_name: 'Driver', driver_phone: 'Driver phone' };
     $('#mHist', m.el).onclick = async () => {
       const r = await trpc('appt_admin_history', { p_id: a.id });
-      $('#histBox').innerHTML = (r.items || []).map((h) => '<div><b>' + esc(h.action) + '</b> by ' + esc(h.actor) + ' <span class="w">' + esc(fmtStamp(h.at)) + '</span></div>').join('') +
+      $('#histBox').innerHTML = (r.items || []).map((h) => '<div><b>' + esc(h.action) + '</b> by ' + esc(h.actor) + ' <span class="w">' + esc(fmtStamp(h.at)) + '</span>' +
+          (h.action === 'edited' && h.detail ? Object.keys(h.detail).map((k) => '<br><span class="w">' + esc(FIELD[k] || k) + ': “' + esc(h.detail[k].from || '') + '” → “' + esc(h.detail[k].to || '') + '”</span>').join('') : '') + '</div>').join('') +
         (r.emails || []).map((e) => '<div>✉ ' + esc(e.kind) + ' → ' + esc(e.to) + ' <span class="w">' + (e.sent_at ? 'sent ' + esc(fmtStamp(e.sent_at)) : e.error ? 'error: ' + esc(e.error) : 'queued') + '</span></div>').join('');
+    };
+  }
+  // correct what the carrier/broker typed: PO/SO, carrier, contact, trailer type. Quiet: no email to the carrier; logged in history.
+  function editDetailsModal(a) {
+    const f = (k, label, attrs) => '<div class="field"><label>' + label + '</label><input class="input" id="ed_' + k + '" value="' + esc(a[k] || '') + '" ' + (attrs || '') + '></div>';
+    const m = modal('Edit details · ' + a.conf_no,
+      '<p class="hint" style="margin-bottom:12px">Fix bad info from the booking. The carrier is not emailed; every change is kept in the history.</p>' +
+      '<div class="row-2">' + f('ref_no', 'PO / SO / BOL *', 'autocapitalize="characters"') +
+      '<div class="field"><label>Trailer type *</label><select class="input" id="ed_trailer_type">' + TRAILERS.concat(TRAILERS.includes(a.trailer_type) ? [] : [a.trailer_type]).map((t) => '<option' + (t === a.trailer_type ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></div></div>' +
+      '<div class="row-2">' + f('carrier_name', 'Booked as (carrier / broker) *') + f('scac', 'SCAC / MC', 'autocapitalize="characters"') + '</div>' +
+      f('actual_carrier', 'Actual trucking company') +
+      '<div class="row-2">' + f('contact_name', 'Contact') + f('phone', 'Contact phone', 'type="tel"') + '</div>' +
+      f('email', 'Carrier email (gets reminders and changes)', 'type="email" autocapitalize="off"') +
+      '<div class="field"><label>Carrier notes</label><textarea class="input" id="ed_notes" rows="2">' + esc(a.notes || '') + '</textarea></div>',
+    '<button class="btn btn-ghost" type="button" id="edX">Cancel</button><button class="btn btn-black" type="button" id="edGo">Save changes</button>', true);
+    ['ref_no', 'scac'].forEach((k) => $('#ed_' + k).addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); }));
+    $('#ed_phone').addEventListener('input', (e) => { e.target.value = fmtPhone(e.target.value); });
+    const back = () => { m.close(); if (findAppt(a.id)) apptModal(a.id); };
+    $('#edX', m.el).onclick = back;
+    $('#edGo', m.el).onclick = async () => {
+      const p = {};
+      ['ref_no', 'trailer_type', 'carrier_name', 'scac', 'actual_carrier', 'contact_name', 'phone', 'email', 'notes'].forEach((k) => {
+        const v = $('#ed_' + k).value.trim();
+        if (v !== String(a[k] || '').trim()) p[k] = v;
+      });
+      if (!Object.keys(p).length) { back(); return; }
+      if (p.ref_no === '' || p.carrier_name === '') { toast('PO/BOL and carrier cannot be blank.', true); return; }
+      busy(true, 'Saving…');
+      try {
+        const r = await trpc('appt_admin_update', { p_id: a.id, p });
+        if (!r.ok) { toast(r.message, true); return; }
+        m.close(); toast('Details updated.'); await refreshCurrent(true);
+        if (findAppt(a.id)) apptModal(a.id);
+      } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }
     };
   }
 
@@ -1025,7 +1071,7 @@
         const [cls, label] = tvStatus(a, now), sh = a.ship || [];
         const load = sh.map((s) => [s.origin, s.model].filter(Boolean).join(' ') + ' × ' + s.qty).join(', ');
         return '<div class="tv-row s-' + cls + (a.id === nextId ? ' next' : '') + '"><div class="tv-time">' + fmtT(a.local_time) + '</div>' +
-          '<div class="tv-main"><div class="tv-car">' + esc(a.carrier_name) + '</div><div class="tv-sub">' + esc(a.ref_no) + (load ? ' · ' + esc(load) : '') + (a.trailer_no ? ' · TRL ' + esc(a.trailer_no) : '') + '</div></div>' +
+          '<div class="tv-main"><div class="tv-car">' + esc(carrierOf(a)) + '</div><div class="tv-sub">' + esc(a.ref_no) + (load ? ' · ' + esc(load) : '') + (a.trailer_no ? ' · TRL ' + esc(a.trailer_no) : '') + '</div></div>' +
           '<div class="tv-door">' + (a.door ? esc(a.door) : '') + '</div><div class="tv-st"><span>' + esc(label) + '</span></div></div>';
       }).join('') : '<div class="tv-empty">No ' + (dir === 'IN' ? 'inbound' : 'outbound') + ' appointments today</div>';
     };
@@ -1067,7 +1113,7 @@
   }
   function stampFor(a, kind) {
     const t = new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', year: '2-digit', hour: 'numeric', minute: '2-digit' });
-    return 'LWH · ' + a.conf_no + ' · ' + (a.direction === 'IN' ? 'IN' : 'OUT') + ' · ' + a.carrier_name + ' · PO/BOL ' + a.ref_no + (a.trailer_no ? ' · TRL ' + a.trailer_no : '') + ' · ' + kindName(kind, a.direction) + ' · ' + t;
+    return 'LWH · ' + a.conf_no + ' · ' + (a.direction === 'IN' ? 'IN' : 'OUT') + ' · ' + carrierOf(a) + ' · PO/BOL ' + a.ref_no + (a.trailer_no ? ' · TRL ' + a.trailer_no : '') + ' · ' + kindName(kind, a.direction) + ' · ' + t;
   }
   function photoSectionHtml(a, ed) {
     return '<div class="ph-sec"><div class="ph-head"><div class="lbl-sm" style="margin:0">Trailer photos</div><span id="phNeed" class="ph-need"></span></div>' +
@@ -1146,8 +1192,8 @@
       '</style></head><body><div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()">Close</button></div><div class="pg">' +
       '<header><div><div class="t1">Logistics Warehouse · Dock photo record</div><div class="t2">' + (a.direction === 'IN' ? 'Inbound' : 'Outbound') + ' · ' + esc(a.ref_no) + '</div></div>' +
       '<div class="r">Conf # <b>' + esc(a.conf_no) + '</b><br>' + photos.length + ' photo' + (photos.length === 1 ? '' : 's') + '<br>Printed ' + esc(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</div></header>' +
-      '<div class="kv">' + kv('Appointment', fmtD(a.local_date, true) + ' ' + fmtT(a.local_time)) + kv('Carrier', a.carrier_name + (a.scac ? ' (' + a.scac + ')' : '')) + kv('PO / BOL', a.ref_no) +
-      kv('Trailer', (a.trailer_type || '') + (a.trailer_no ? ' #' + a.trailer_no : '')) + kv('Door', a.door) + kv('Driver / contact', a.contact_name) +
+      '<div class="kv">' + kv('Appointment', fmtD(a.local_date, true) + ' ' + fmtT(a.local_time)) + kv('Carrier', carrierLong(a) + (a.scac ? ' (' + a.scac + ')' : '')) + kv('PO / BOL', a.ref_no) +
+      kv('Trailer', (a.trailer_type || '') + (a.trailer_no ? ' #' + a.trailer_no : '')) + kv('Door', a.door) + kv('Driver', [a.driver_name, a.driver_phone].filter(Boolean).join(' · ') || a.contact_name) +
       kv('Checked in', a.arrived_at ? fmtStamp(a.arrived_at) : '') + kv('Done', a.done_at ? fmtStamp(a.done_at) : '') + kv('Status', STATUS[a.status]) + '</div>' +
       (photos.some((p) => p.kind === 'damage') ? '<div class="dmg-flag">DAMAGE NOTED — ' + photos.filter((p) => p.kind === 'damage').length + ' damage photo(s), outlined in red below.</div>' : '') +
       '<div class="grid">' + photos.map((p) => '<figure class="' + (p.kind === 'damage' ? 'dmg' : '') + '"><img src="' + esc(p.url) + '" alt=""><figcaption><b>' + esc(kindName(p.kind, a.direction)) + '</b> · ' + esc(fmtStamp(p.taken_at)) + ' · ' + esc(p.taken_by || '') + (p.note ? '<br>' + esc(p.note) : '') + '</figcaption></figure>').join('') + '</div>' +
@@ -1174,7 +1220,7 @@
         const sh = a.ship || [];
         const j = (k) => esc(sh.map((s) => s[k]).filter((v) => v !== '' && v != null).join(' / '));
         return '<tr><td class="ck"><span class="box"></span></td><td class="b">' + fmtT(a.local_time) + '</td><td class="b">' + esc(a.ref_no) + '</td><td>' + j('origin') + '</td><td>' + j('model') + '</td><td class="c">' + j('qty') + '</td>' +
-          '<td>' + esc(a.carrier_name) + (a.scac ? ' <span class="m">(' + esc(a.scac) + ')</span>' : '') + '</td><td>' + esc(a.trailer_type) + (a.trailer_no ? '<br><span class="m">#' + esc(a.trailer_no) + '</span>' : '') + '</td>' +
+          '<td>' + esc(carrierOf(a)) + (a.actual_carrier ? '<br><span class="m">booked by ' + esc(a.carrier_name) + '</span>' : (a.scac ? ' <span class="m">(' + esc(a.scac) + ')</span>' : '')) + '</td><td>' + esc(a.trailer_type) + (a.trailer_no ? '<br><span class="m">#' + esc(a.trailer_no) + '</span>' : '') + '</td>' +
           '<td class="c">' + esc(a.door || '') + '</td><td></td><td></td><td class="m">' + esc(a.conf_no) + '</td></tr>';
       }).join('') : '<tr><td colspan="12" class="none">No ' + title.toLowerCase() + ' appointments booked.</td></tr>';
       return '<section class="pg"><header><div><div class="t1">Logistics Warehouse · ArcBest</div><div class="t2">' + title + ' Dock Sheet</div></div>' +
@@ -1199,6 +1245,49 @@
       '<script>setTimeout(function(){window.print()},400)<\/script></body></html>';
     const w = window.open('', '_blank');
     if (!w) { toast('Allow pop-ups for this site to print the dock sheet.', true); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  }
+
+  // Driver check-in sheet: clipboard at the window. Drivers fill the shaded columns (real trucking company, name, phone, trailer #);
+  // the warehouse fills time in, dock door, initials and time out. Anything already known is printed in.
+  function printCheckinSheet(d, appts) {
+    const list = (appts || []).filter((a) => a.status !== 'CANCELLED').sort((x, y) => x.local_time.localeCompare(y.local_time) || x.direction.localeCompare(y.direction));
+    const blanks = Math.max(4, 12 - list.length);
+    const v = (x) => x ? '<span class="pre">' + esc(x) + '</span>' : '';
+    const rows = list.map((a) =>
+      '<tr><td class="b c">' + fmtT(a.local_time) + '</td><td class="c"><span class="dir ' + a.direction + '">' + (a.direction === 'IN' ? 'IN' : 'OUT') + '</span></td>' +
+      '<td><b class="po">' + esc(a.ref_no) + '</b><div class="m">' + esc(a.conf_no) + ' · ' + esc(a.trailer_type) + '</div></td><td class="sm">' + esc(a.carrier_name) + '</td>' +
+      '<td class="drv">' + v(a.actual_carrier) + '</td><td class="drv">' + v(a.driver_name) + '</td><td class="drv">' + v(a.driver_phone) + '</td><td class="drv">' + v(a.trailer_no) + '</td>' +
+      '<td>' + (a.arrived_at ? v(new Date(a.arrived_at).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })) : '') + '</td>' +
+      '<td class="c">' + v(a.door) + '</td><td></td><td></td></tr>').join('') +
+      Array.from({ length: blanks }, (_, i) => '<tr class="walk"><td class="m c">' + (i === 0 ? 'No appt' : '') + '</td><td class="c m">IN / OUT</td><td></td><td></td><td class="drv"></td><td class="drv"></td><td class="drv"></td><td class="drv"></td><td></td><td></td><td></td><td></td></tr>').join('');
+    const nIn = list.filter((a) => a.direction === 'IN').length;
+    const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Driver check-in ' + d + '</title><style>' +
+      '@page{size:letter landscape;margin:0.35in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      'header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:4px solid #3CAF96;padding-bottom:6px;margin-bottom:6px}' +
+      '.t1{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#0D2E4A;font-weight:bold}.t2{font-size:24px;font-weight:bold;color:#0D2E4A}.r{text-align:right}.t3{font-size:16px;font-weight:bold}' +
+      '.how{display:flex;gap:18px;font-size:11.5px;margin:0 0 6px}.how div{flex:1;padding:5px 8px;border:1px solid #999}.how .d{background:#E6F4F0;border-color:#3CAF96}.how b{text-transform:uppercase;letter-spacing:.5px}' +
+      'table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:11.5px}thead{display:table-header-group}tr{page-break-inside:avoid;break-inside:avoid}' +
+      'th{background:#0D2E4A;color:#fff;text-align:left;padding:5px 4px;font-size:9.5px;text-transform:uppercase;letter-spacing:.3px;vertical-align:bottom;border:1px solid #0D2E4A}th.drv{background:#2A8C77;border-color:#2A8C77}' +
+      'td{border:1px solid #888;padding:3px 4px;height:0.44in;vertical-align:middle;overflow:hidden}td.drv{background:#E6F4F0}' +
+      '.b{font-weight:bold}.c{text-align:center}.m{color:#555;font-size:9.5px}.sm{font-size:10px;color:#333}.po{font-size:12.5px}.pre{font-size:12px;font-weight:bold;color:#0D2E4A}' +
+      '.dir{display:inline-block;padding:1px 5px;font-size:10px;font-weight:bold;color:#fff;background:#0D2E4A}.dir.OUT{background:#7a7a7a}tr.walk td{background-color:#fff}tr.walk td.drv{background:#E6F4F0}' +
+      'footer{margin-top:6px;font-size:10px;color:#555;display:flex;justify-content:space-between}' +
+      '.bar{position:sticky;top:0;background:#0D2E4A;color:#fff;padding:10px;text-align:center;font-family:Arial}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
+      '@media print{.bar{display:none}}@media screen{body{background:#ddd}.pg{background:#fff;width:11in;min-height:8.5in;margin:14px auto;padding:0.35in;box-shadow:0 2px 8px rgba(0,0,0,.2)}}' +
+      '</style></head><body><div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()">Close</button></div><div class="pg">' +
+      '<header><div><div class="t1">Logistics Warehouse · ArcBest · 8501 State Hwy 45</div><div class="t2">Driver Check-In Sheet</div></div>' +
+      '<div class="r"><div class="t3">' + esc(fmtD(d, true)) + '</div><div class="m">' + list.length + ' appointment' + (list.length === 1 ? '' : 's') + ' (' + nIn + ' in · ' + (list.length - nIn) + ' out) · Doors 34–41 · Printed ' +
+      esc(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</div></div></header>' +
+      '<div class="how"><div class="d"><b>Drivers</b> — find your PO / SO number and fill in the shaded boxes: the trucking company you drive for (not the broker), your name, cell number and trailer number.</div>' +
+      '<div><b>Warehouse</b> — write the time in and the dock door you sent them to, initial it, then key it into the dock app (Checked in / At door).</div></div>' +
+      '<table><colgroup><col style="width:6%"><col style="width:5%"><col style="width:11%"><col style="width:10%"><col style="width:16%"><col style="width:11%"><col style="width:11%"><col style="width:8.5%"><col style="width:6%"><col style="width:5.5%"><col style="width:5%"><col style="width:5%"></colgroup>' +
+      '<thead><tr><th>Appt time</th><th>In / Out</th><th>PO / SO / BOL</th><th>Booked as</th><th class="drv">Trucking company</th><th class="drv">Driver name</th><th class="drv">Driver cell #</th><th class="drv">Trailer #</th>' +
+      '<th>Time in</th><th>Dock door</th><th>Init.</th><th>Time out</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      '<footer><span>Dock line 479-651-0823</span><span>Key every check-in into the dock app before end of shift.</span></footer></div>' +
+      '<script>setTimeout(function(){window.print()},400)<\/script></body></html>';
+    const w = window.open('', '_blank');
+    if (!w) { toast('Allow pop-ups for this site to print the check-in sheet.', true); return; }
     w.document.open(); w.document.write(html); w.document.close();
   }
 
@@ -1293,7 +1382,7 @@
     const blk = C.blocks.filter((b) => b.date === d);
     const row = (a) => '<div class="list-row cal-row' + (a.status === 'CANCELLED' ? ' cxl' : '') + '" data-id="' + a.id + '" role="button" tabindex="0">' +
       '<div class="ct">' + fmtT(a.local_time) + '</div><span class="dirtag ' + a.direction + '">' + (a.direction === 'IN' ? 'In' : 'Out') + '</span>' +
-      '<div class="grow"><div class="t">' + esc(a.carrier_name) + '</div><div class="s">PO/BOL <b>' + esc(a.ref_no) + '</b> · ' + esc(a.trailer_type) + ' · ' + esc(a.conf_no) + '</div>' +
+      '<div class="grow"><div class="t">' + esc(carrierLong(a)) + '</div><div class="s">PO/BOL <b>' + esc(a.ref_no) + '</b> · ' + esc(a.trailer_type) + ' · ' + esc(a.conf_no) + '</div>' +
       (a.ship && a.ship.length ? '<div class="ship-line">' + esc(shipTxt(a.ship)) + '</div>' : '<div class="ship-line none">No shipment info yet</div>') + '</div>' +
       '<div class="chips-r">' + (a.door ? '<span class="door-chip">Door ' + esc(a.door) + '</span>' : '') + '<span class="st st-' + a.status + '">' + STATUS[a.status] + '</span></div></div>';
     el.innerHTML = '<div class="card" style="margin-top:16px"><div class="card-head"><h2>' + esc(fmtD(d, true)) + ' · ' + ni + ' in · ' + (live.length - ni) + ' out</h2>' +
@@ -1310,11 +1399,11 @@
     const C = S.team.cal; if (!C) return;
     const ym = S.team.calMonth;
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const rows = [['Date', 'Time', 'Direction', 'Confirmation', 'PO/BOL', 'Origin', 'Model', 'Qty', 'Carrier', 'SCAC', 'Trailer type', 'Trailer #', 'Status', 'Door', 'Checked in', 'At door', 'Done', 'Booked by', 'Contact', 'Phone', 'Email']];
+    const rows = [['Date', 'Time', 'Direction', 'Confirmation', 'PO/BOL', 'Origin', 'Model', 'Qty', 'Carrier', 'SCAC', 'Trailer type', 'Trailer #', 'Status', 'Door', 'Checked in', 'At door', 'Done', 'Booked by', 'Contact', 'Phone', 'Email', 'Actual carrier', 'Driver', 'Driver phone']];
     C.appointments.filter((a) => a.local_date.slice(0, 7) === ym).sort((x, y) => (x.local_date + x.local_time).localeCompare(y.local_date + y.local_time)).forEach((a) => rows.push([
       a.local_date, fmtT(a.local_time), DIRNAME[a.direction], a.conf_no, a.ref_no,
       (a.ship || []).map((s) => s.origin).join('; '), (a.ship || []).map((s) => s.model).join('; '), (a.ship || []).map((s) => s.qty).join('; '), a.carrier_name, a.scac, a.trailer_type, a.trailer_no, STATUS[a.status], a.door,
-      fmtStamp(a.arrived_at), fmtStamp(a.at_door_at), fmtStamp(a.done_at), a.booked_by === 'carrier' ? 'Carrier online' : a.booked_by, a.contact_name, a.phone, a.email]));
+      fmtStamp(a.arrived_at), fmtStamp(a.at_door_at), fmtStamp(a.done_at), a.booked_by === 'carrier' ? 'Carrier online' : a.booked_by, a.contact_name, a.phone, a.email, a.actual_carrier, a.driver_name, a.driver_phone]));
     const url = URL.createObjectURL(new Blob(['﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
     const l = document.createElement('a'); l.href = url; l.download = 'LWH-ArcBest-dock-appointments-' + ym + '.csv'; document.body.appendChild(l); l.click(); l.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
