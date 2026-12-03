@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '1.8.0';
+  const VERSION = '1.8.1';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -1248,19 +1248,18 @@
     w.document.open(); w.document.write(html); w.document.close();
   }
 
-  // Driver check-in sheet: clipboard at the window. Drivers fill the shaded columns (real trucking company, name, phone, trailer #);
-  // the warehouse fills time in, dock door, initials and time out. Anything already known is printed in.
+  // Driver check-in sheet: clipboard at the window. Drivers fill the shaded columns (real trucking company, cell #, trailer #);
+  // the warehouse writes the dock door. Times in/out are tracked in the app. Big rows for big handwriting.
   function printCheckinSheet(d, appts) {
     const list = (appts || []).filter((a) => a.status !== 'CANCELLED').sort((x, y) => x.local_time.localeCompare(y.local_time) || x.direction.localeCompare(y.direction));
-    const blanks = Math.max(4, 12 - list.length);
+    const blanks = Math.max(3, 10 - list.length);
     const v = (x) => x ? '<span class="pre">' + esc(x) + '</span>' : '';
     const rows = list.map((a) =>
       '<tr><td class="b c">' + fmtT(a.local_time) + '</td><td class="c"><span class="dir ' + a.direction + '">' + (a.direction === 'IN' ? 'IN' : 'OUT') + '</span></td>' +
       '<td><b class="po">' + esc(a.ref_no) + '</b><div class="m">' + esc(a.conf_no) + ' · ' + esc(a.trailer_type) + '</div></td><td class="sm">' + esc(a.carrier_name) + '</td>' +
-      '<td class="drv">' + v(a.actual_carrier) + '</td><td class="drv">' + v(a.driver_name) + '</td><td class="drv">' + v(a.driver_phone) + '</td><td class="drv">' + v(a.trailer_no) + '</td>' +
-      '<td>' + (a.arrived_at ? v(new Date(a.arrived_at).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })) : '') + '</td>' +
-      '<td class="c">' + v(a.door) + '</td><td></td><td></td></tr>').join('') +
-      Array.from({ length: blanks }, (_, i) => '<tr class="walk"><td class="m c">' + (i === 0 ? 'No appt' : '') + '</td><td class="c m">IN / OUT</td><td></td><td></td><td class="drv"></td><td class="drv"></td><td class="drv"></td><td class="drv"></td><td></td><td></td><td></td><td></td></tr>').join('');
+      '<td class="drv">' + v(a.actual_carrier) + '</td><td class="drv">' + v(a.driver_phone) + '</td><td class="drv">' + v(a.trailer_no) + '</td>' +
+      '<td class="c door">' + v(a.door) + '</td></tr>').join('') +
+      Array.from({ length: blanks }, (_, i) => '<tr class="walk"><td class="m c">' + (i === 0 ? 'No appt' : '') + '</td><td class="c m">IN / OUT</td><td></td><td></td><td class="drv"></td><td class="drv"></td><td class="drv"></td><td class="door"></td></tr>').join('');
     const nIn = list.filter((a) => a.direction === 'IN').length;
     const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Driver check-in ' + d + '</title><style>' +
       '@page{size:letter landscape;margin:0.35in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
@@ -1268,9 +1267,9 @@
       '.t1{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#0D2E4A;font-weight:bold}.t2{font-size:24px;font-weight:bold;color:#0D2E4A}.r{text-align:right}.t3{font-size:16px;font-weight:bold}' +
       '.how{display:flex;gap:18px;font-size:11.5px;margin:0 0 6px}.how div{flex:1;padding:5px 8px;border:1px solid #999}.how .d{background:#E6F4F0;border-color:#3CAF96}.how b{text-transform:uppercase;letter-spacing:.5px}' +
       'table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:11.5px}thead{display:table-header-group}tr{page-break-inside:avoid;break-inside:avoid}' +
-      'th{background:#0D2E4A;color:#fff;text-align:left;padding:5px 4px;font-size:9.5px;text-transform:uppercase;letter-spacing:.3px;vertical-align:bottom;border:1px solid #0D2E4A}th.drv{background:#2A8C77;border-color:#2A8C77}' +
-      'td{border:1px solid #888;padding:3px 4px;height:0.44in;vertical-align:middle;overflow:hidden}td.drv{background:#E6F4F0}' +
-      '.b{font-weight:bold}.c{text-align:center}.m{color:#555;font-size:9.5px}.sm{font-size:10px;color:#333}.po{font-size:12.5px}.pre{font-size:12px;font-weight:bold;color:#0D2E4A}' +
+      'th{background:#0D2E4A;color:#fff;text-align:left;padding:6px 5px;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;vertical-align:bottom;border:1px solid #0D2E4A}th.drv{background:#2A8C77;border-color:#2A8C77}' +
+      'td{border:1px solid #888;padding:3px 5px;height:0.56in;vertical-align:middle;overflow:hidden}td.drv{background:#E6F4F0}' +
+      '.b{font-weight:bold}.c{text-align:center}.m{color:#555;font-size:9.5px}.sm{font-size:10px;color:#333}.po{font-size:12.5px}.pre{font-size:13px;font-weight:bold;color:#0D2E4A}td.door{border-left:2px solid #0D2E4A}.door .pre{font-size:18px}' +
       '.dir{display:inline-block;padding:1px 5px;font-size:10px;font-weight:bold;color:#fff;background:#0D2E4A}.dir.OUT{background:#7a7a7a}tr.walk td{background-color:#fff}tr.walk td.drv{background:#E6F4F0}' +
       'footer{margin-top:6px;font-size:10px;color:#555;display:flex;justify-content:space-between}' +
       '.bar{position:sticky;top:0;background:#0D2E4A;color:#fff;padding:10px;text-align:center;font-family:Arial}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
@@ -1279,11 +1278,10 @@
       '<header><div><div class="t1">Logistics Warehouse · ArcBest · 8501 State Hwy 45</div><div class="t2">Driver Check-In Sheet</div></div>' +
       '<div class="r"><div class="t3">' + esc(fmtD(d, true)) + '</div><div class="m">' + list.length + ' appointment' + (list.length === 1 ? '' : 's') + ' (' + nIn + ' in · ' + (list.length - nIn) + ' out) · Doors 34–41 · Printed ' +
       esc(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</div></div></header>' +
-      '<div class="how"><div class="d"><b>Drivers</b> — find your PO / SO number and fill in the shaded boxes: the trucking company you drive for (not the broker), your name, cell number and trailer number.</div>' +
-      '<div><b>Warehouse</b> — write the time in and the dock door you sent them to, initial it, then key it into the dock app (Checked in / At door).</div></div>' +
-      '<table><colgroup><col style="width:6%"><col style="width:5%"><col style="width:11%"><col style="width:10%"><col style="width:16%"><col style="width:11%"><col style="width:11%"><col style="width:8.5%"><col style="width:6%"><col style="width:5.5%"><col style="width:5%"><col style="width:5%"></colgroup>' +
-      '<thead><tr><th>Appt time</th><th>In / Out</th><th>PO / SO / BOL</th><th>Booked as</th><th class="drv">Trucking company</th><th class="drv">Driver name</th><th class="drv">Driver cell #</th><th class="drv">Trailer #</th>' +
-      '<th>Time in</th><th>Dock door</th><th>Init.</th><th>Time out</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      '<div class="how"><div class="d"><b>Drivers</b> — find your PO / SO number and fill in the shaded boxes: the trucking company you drive for (not the broker), your cell number and trailer number. Please print clearly.</div>' +
+      '<div><b>Warehouse</b> — photo the driver\'s ID, write the dock door you sent them to, then key it into the dock app (Checked in / At door).</div></div>' +
+      '<table><colgroup><col style="width:7%"><col style="width:5.5%"><col style="width:13%"><col style="width:11%"><col style="width:26%"><col style="width:15.5%"><col style="width:12%"><col style="width:10%"></colgroup>' +
+      '<thead><tr><th>Appt time</th><th>In / Out</th><th>PO / SO / BOL</th><th>Booked as</th><th class="drv">Trucking company</th><th class="drv">Driver cell #</th><th class="drv">Trailer #</th><th>Dock door</th></tr></thead><tbody>' + rows + '</tbody></table>' +
       '<footer><span>Dock line 479-651-0823</span><span>Key every check-in into the dock app before end of shift.</span></footer></div>' +
       '<script>setTimeout(function(){window.print()},400)<\/script></body></html>';
     const w = window.open('', '_blank');
