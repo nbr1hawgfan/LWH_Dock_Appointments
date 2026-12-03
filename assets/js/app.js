@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '1.8.2';
+  const VERSION = '1.8.3';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -29,6 +29,14 @@
   const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
   const fromMin = (n) => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
   const fmtStamp = (iso) => { if (!iso) return ''; const d = new Date(iso); return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d); };
+  const ctIso = (date, time) => {
+    const [y, mo, d] = date.split('-').map(Number), [h, mi] = time.split(':').map(Number);
+    const guess = Date.UTC(y, mo - 1, d, h, mi);
+    const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(guess));
+    const g = (t) => Number(p.find((x) => x.type === t).value);
+    const off = Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute')) - guess;
+    return new Date(guess - off).toISOString();
+  };
   const ctNow = () => { const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()); const g = (t) => p.find((x) => x.type === t).value; return { date: g('year') + '-' + g('month') + '-' + g('day'), min: Number(g('hour')) * 60 + Number(g('minute')) }; };
   const fmtPhone = (v) => { const d = String(v).replace(/\D/g, '').replace(/^1(?=\d{10})/, '').slice(0, 10); if (d.length < 4) return d; if (d.length < 7) return '(' + d.slice(0, 3) + ') ' + d.slice(3); return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6); };
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -773,7 +781,7 @@
       (ed && a.status !== 'CANCELLED' && a.status !== 'DONE' ? '<button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">✕ Cancel load</button>' : '') + '</div>' +
       '<div style="margin-top:16px"><button class="btn btn-ghost btn-sm" type="button" id="mHist">Show history &amp; emails</button><div id="histBox" class="hist"></div></div>',
     '<button class="btn btn-ghost" type="button" id="mClose">Close</button><button class="btn btn-ghost" type="button" id="mEdit">Edit details</button>' +
-      (ed ? '<button class="btn btn-ghost" type="button" id="mMove">Reschedule</button>' : '') + '<button class="btn btn-black" type="button" id="mSave">Save</button>', true);
+      (ed ? '<button class="btn btn-ghost" type="button" id="mDate">Change date / time</button><button class="btn btn-ghost" type="button" id="mMove">Reschedule</button>' : '') + '<button class="btn btn-black" type="button" id="mSave">Save</button>', true);
     $('#mClose', m.el).onclick = () => m.close();
     $('#mDph').addEventListener('input', (e) => { e.target.value = fmtPhone(e.target.value); });
     $('#mTrl').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); });
@@ -784,22 +792,31 @@
       if (p.status === 'DONE' && ph.photos.length < PHOTO_MIN &&
           !confirm('This load has ' + ph.photos.length + ' photo' + (ph.photos.length === 1 ? '' : 's') + '. Inbound and outbound loads need at least ' + PHOTO_MIN + '.\n\nMark it done anyway?')) return;
       if (p.status === 'AT_DOOR' && !p.door) { toast('Pick a dock door first.', true); $('#mDoor').focus(); return; }
+      const now = ctNow();
+      if (ed && ['ARRIVED', 'AT_DOOR', 'DONE'].includes(p.status) && !a.arrived_at && a.local_date !== now.date &&
+          confirm('This load is booked for ' + fmtD(a.local_date, true) + ' at ' + fmtT(a.local_time) + '.\n\nIt is here now. Move it to today?\n\n(OK = move to today, Cancel = leave the date as booked)')) {
+        p.actual_start = new Date().toISOString(); p.move_reason = a.local_date > now.date ? 'Worked early' : 'Arrived late';
+      }
       if (p.status === 'CANCELLED') { const why = prompt('Cancel this load?\n\nReason (the carrier will see this):', 'Cancelled by LWH'); if (why === null) return; p.reason = why; }
       busy(true, 'Saving…');
       try {
         const r = await trpc('appt_admin_update', { p_id: a.id, p });
         if (!r.ok) { toast(r.message, true); return; }
-        m.close(); toast(p.status ? 'Marked ' + STATUS[p.status].toLowerCase() + '.' : 'Saved.'); await refreshCurrent(true);
+        m.close(); toast((p.actual_start ? 'Moved to today. ' : '') + (p.status ? 'Marked ' + STATUS[p.status].toLowerCase() + '.' : 'Saved.'));
+        if (p.actual_start && S.view === 'board') S.team.date = ctNow().date;
+        await refreshCurrent(true);
       } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }
     };
     $$('.status-btns [data-s]', m.el).forEach((b) => b.onclick = () => save({ status: b.dataset.s }));
     $('#mSave', m.el).onclick = () => save();
     $('#mEdit', m.el).onclick = () => { m.close(); editDetailsModal(a); };
     if (ed) $('#mMove', m.el).onclick = () => { m.close(); teamMoveModal(a); };
+    if (ed) $('#mDate', m.el).onclick = () => { m.close(); changeDateModal(a); };
     const FIELD = { ref_no: 'PO/BOL', carrier_name: 'Booked as', trailer_type: 'Trailer type', scac: 'SCAC', contact_name: 'Contact', phone: 'Phone', email: 'Email', notes: 'Carrier notes', actual_carrier: 'Trucking co.', driver_name: 'Driver', driver_phone: 'Driver phone' };
     $('#mHist', m.el).onclick = async () => {
       const r = await trpc('appt_admin_history', { p_id: a.id });
       $('#histBox').innerHTML = (r.items || []).map((h) => '<div><b>' + esc(h.action) + '</b> by ' + esc(h.actor) + ' <span class="w">' + esc(fmtStamp(h.at)) + '</span>' +
+          (h.action === 'date_changed' && h.detail ? '<br><span class="w">' + esc(h.detail.reason || '') + ': ' + esc(fmtStamp(h.detail.from)) + ' → ' + esc(fmtStamp(h.detail.to)) + '</span>' : '') +
           (h.action === 'edited' && h.detail ? Object.keys(h.detail).map((k) => '<br><span class="w">' + esc(FIELD[k] || k) + ': “' + esc(h.detail[k].from || '') + '” → “' + esc(h.detail[k].to || '') + '”</span>').join('') : '') + '</div>').join('') +
         (r.emails || []).map((e) => '<div>✉ ' + esc(e.kind) + ' → ' + esc(e.to) + ' <span class="w">' + (e.sent_at ? 'sent ' + esc(fmtStamp(e.sent_at)) : e.error ? 'error: ' + esc(e.error) : 'queued') + '</span></div>').join('');
     };
@@ -845,6 +862,33 @@
     if (!d || !d.open || !d.slots.length) return '<option value="">Dock closed this day</option>';
     const why = { full: 'FULL', blocked: 'BLOCKED', past: 'PAST', day_full: 'DAY FULL', cutoff: 'PAST CUTOFF' };
     return d.slots.map((s) => '<option value="' + esc(s.start) + '"' + (s.t === cur ? ' selected' : '') + '>' + fmtT(s.t) + (s.ok ? '' : ' — ' + (why[s.why] || s.why)) + '</option>').join('');
+  }
+  // Admin: put a load on the day/time it was actually worked (early, late, or a correction). Any time, no slot checks,
+  // no carrier email; the team gets a notification and the history keeps the original time.
+  function changeDateModal(a) {
+    if (!canEdit()) return;
+    const now = ctNow(), hh = String(Math.floor(now.min / 60)).padStart(2, '0') + ':' + String(now.min % 60).padStart(2, '0');
+    const early = a.local_date > now.date;
+    const m = modal('Change date / time · ' + a.conf_no,
+      '<p class="hint" style="margin-bottom:12px">Booked for <b>' + esc(fmtD(a.local_date, true)) + ' at ' + fmtT(a.local_time) + '</b>. Use this when a load is worked on a different day or time than booked. Any date and time is allowed (open slots are not checked). <b>The carrier is not emailed.</b> The team gets a notification, and the history keeps the original time.</p>' +
+      '<div class="field"><label>Reason</label><select class="input" id="cdWhy"><option' + (early ? ' selected' : '') + '>Worked early</option><option' + (!early && a.local_date < now.date ? ' selected' : '') + '>Arrived late</option><option' + (a.local_date === now.date ? ' selected' : '') + '>Date corrected</option></select></div>' +
+      '<div class="row-2"><div class="field"><label>Date</label><input class="input" type="date" id="cdDate" value="' + now.date + '"></div>' +
+      '<div class="field"><label>Time</label><input class="input" type="time" id="cdTime" value="' + hh + '"></div></div>',
+    '<button class="btn btn-ghost" type="button" id="cdX">Cancel</button><button class="btn btn-red" type="button" id="cdGo">Change date</button>');
+    $('#cdX', m.el).onclick = () => { m.close(); if (findAppt(a.id)) apptModal(a.id); };
+    $('#cdGo', m.el).onclick = async () => {
+      const d = $('#cdDate').value, t = $('#cdTime').value;
+      if (!d || !t) { toast('Pick a date and time.', true); return; }
+      busy(true, 'Saving…');
+      try {
+        const r = await trpc('appt_admin_update', { p_id: a.id, p: { actual_start: ctIso(d, t), move_reason: $('#cdWhy').value } });
+        if (!r.ok) { toast(r.message, true); return; }
+        m.close(); toast('Moved to ' + fmtD(d, true) + ' at ' + fmtT(t) + '. No email sent to the carrier.');
+        if (S.view === 'board') S.team.date = d;
+        await refreshCurrent(true);
+        if (findAppt(a.id)) apptModal(a.id);
+      } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }
+    };
   }
   async function teamMoveModal(a) {
     const m = modal('Reschedule ' + a.conf_no, '<div class="row-2"><div class="field"><label>Date</label><input class="input" type="date" id="tvDate" value="' + a.local_date + '"></div>' +
