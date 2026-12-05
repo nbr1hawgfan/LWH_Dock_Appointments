@@ -11,6 +11,9 @@
  *               onto the shared calendar (cancelled = removed).
  *
  * (If one account can both send the emails and edit the calendar, run both setups in one project.)
+ *
+ *   PHOTO ARCHIVE (v1.9.0) — in the CALENDAR project (administrator@logisticswarehouse.net), also run setupArchive() once.
+ *               Hourly it moves full-size dock photos older than 6 months into Google Drive (see the bottom of this file).
  * In each project: put the mailer key in KEY_FOR_SETUP before running its setup function.
  */
 const SB_URL = 'https://tjivcqxnkftujceumdtx.supabase.co';
@@ -351,4 +354,114 @@ function build_(kind, p) {
   }
   if (kind === 'wms') return wmsEmail_(p);
   throw new Error('Unknown email kind: ' + kind);
+}
+
+/* ===================================================================================================
+ * PHOTO ARCHIVE (v1.9.0) — moves full-size dock photos older than appt_settings.photo_archive_days
+ * (default 180) from Supabase into Google Drive. The small thumbnail and the photo record stay in Supabase,
+ * so the dock board still shows every load's photos; tapping an archived one opens it in Drive.
+ *
+ * Run setupArchive() once, in the project whose Google account should hold the archive
+ * (recommended: administrator@logisticswarehouse.net, the CALENDAR project — Drive for Desktop shows it on the PC).
+ * It runs hourly; each run moves as many photos as fit in ~4.5 minutes.
+ *
+ * Drive layout:  LWH Dock Photos - ArcBest / 2026-06 / 2026-06-14 IN PO 4500123 TRL 53812 (A7K2Q) / seal_0832_p4521.jpg
+ * Folder names carry the date, direction, PO/BOL, trailer # and confirmation #, so Drive search finds a load by any of them.
+ * =================================================================================================== */
+const ARCHIVE_FOLDER = 'LWH Dock Photos - ArcBest';
+// Month folders older than this are moved to Drive trash (Drive empties trash after 30 days). 0 = keep forever.
+const DRIVE_KEEP_MONTHS = 12;
+const PHOTO_FN = SB_URL + '/functions/v1/dock-photos';
+
+/** ARCHIVE: run once (as the Google account that should store the photos). */
+function setupArchive() {
+  saveKey_();
+  ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'archivePhotos'; }).forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('archivePhotos').timeBased().everyHours(1).create();
+  archiveRoot_();
+  archivePhotos();
+}
+
+function photoFn_(body) {
+  const r = UrlFetchApp.fetch(PHOTO_FN, {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { apikey: SB_ANON, Authorization: 'Bearer ' + SB_ANON }, payload: JSON.stringify(body),
+  });
+  if (r.getResponseCode() >= 300) throw new Error('dock-photos ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300));
+  const j = JSON.parse(r.getContentText());
+  if (!j.ok) throw new Error('dock-photos: ' + (j.message || j.error));
+  return j;
+}
+
+function archiveRoot_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('APPT_ARCHIVE_FOLDER');
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) { /* recreate below */ } }
+  const it = DriveApp.getRootFolder().getFoldersByName(ARCHIVE_FOLDER);
+  const f = it.hasNext() ? it.next() : DriveApp.getRootFolder().createFolder(ARCHIVE_FOLDER);
+  f.setDescription('Dock photos archived from the LWH Dock Appointments app (full-size photos older than 6 months). Managed by Apps Script — folder names: date, IN/OUT, PO/BOL, trailer, confirmation #.');
+  props.setProperty('APPT_ARCHIVE_FOLDER', f.getId());
+  return f;
+}
+function child_(parent, name, cache) {
+  const k = parent.getId() + '/' + name;
+  if (cache[k]) return cache[k];
+  const it = parent.getFoldersByName(name);
+  return (cache[k] = it.hasNext() ? it.next() : parent.createFolder(name));
+}
+function clean_(s) { return String(s == null ? '' : s).replace(/[\\/:*?"<>|#]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 60); }
+
+function archivePhotos() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;
+  try {
+    const key = PropertiesService.getScriptProperties().getProperty('APPT_GAS_KEY');
+    if (!key) throw new Error('Run setupArchive() first.');
+    const t0 = Date.now(), root = archiveRoot_(), cache = {};
+    let moved = 0;
+    while (Date.now() - t0 < 270000) {
+      const res = photoFn_({ action: 'archive_due', key: key, limit: 60 });
+      const items = res.items || [];
+      if (!items.length) break;
+      const done = [];
+      for (let i = 0; i < items.length && Date.now() - t0 < 300000; i++) {
+        const p = items[i], a = p.appt || {};
+        if (!p.url) continue;
+        try {
+          const when = new Date(a.start_at || p.taken_at);
+          const day = Utilities.formatDate(when, 'America/Chicago', 'yyyy-MM-dd');
+          const load = clean_([day, a.direction, 'PO ' + (a.ref_no || '?'), a.trailer_no ? 'TRL ' + a.trailer_no : ''].filter(String).join(' ')) + ' (' + clean_(a.conf_no) + ')';
+          const folder = child_(child_(root, day.slice(0, 7), cache), load, cache);
+          const name = clean_(p.kind) + '_' + Utilities.formatDate(new Date(p.taken_at), 'America/Chicago', 'HHmm') + '_p' + p.id + '.jpg';
+          const same = folder.getFilesByName(name);   // a run that stopped half-way may already have saved it
+          let file = same.hasNext() ? same.next() : null;
+          if (!file) {
+            const blob = UrlFetchApp.fetch(p.url).getBlob().setName(name);
+            file = folder.createFile(blob);
+            file.setDescription([a.conf_no, a.direction, 'PO/BOL ' + a.ref_no, a.trailer_no ? 'Trailer ' + a.trailer_no : '', a.actual_carrier || a.carrier_name, p.kind, p.taken_by, p.note].filter(Boolean).join(' · '));
+          }
+          done.push({ id: p.id, drive_id: file.getId() });
+        } catch (e) { console.warn('Photo ' + p.id + ': ' + e); }
+      }
+      if (done.length) { photoFn_({ action: 'archive_done', key: key, items: done }); moved += done.length; }
+      if (done.length < items.length) break;   // something failed — try again next hour instead of looping
+    }
+    if (moved) console.log('Archived ' + moved + ' photo(s) to Drive.');
+    purgeArchive_(root);
+  } finally { lock.releaseLock(); }
+}
+
+// Once a day: trash month folders older than DRIVE_KEEP_MONTHS.
+function purgeArchive_(root) {
+  if (!DRIVE_KEEP_MONTHS) return;
+  const props = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), 'America/Chicago', 'yyyy-MM-dd');
+  if (props.getProperty('APPT_ARCHIVE_PURGED') === today) return;
+  const d = new Date(); d.setMonth(d.getMonth() - DRIVE_KEEP_MONTHS);
+  const oldest = Utilities.formatDate(d, 'America/Chicago', 'yyyy-MM');
+  const it = root.getFolders();
+  while (it.hasNext()) {
+    const f = it.next(), n = f.getName();
+    if (/^\d{4}-\d{2}$/.test(n) && n < oldest) { f.setTrashed(true); console.log('Trashed archive month ' + n); }
+  }
+  props.setProperty('APPT_ARCHIVE_PURGED', today);
 }

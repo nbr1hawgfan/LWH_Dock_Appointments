@@ -35,3 +35,9 @@ Edit the four variables at the top of `assets/css/app.css` (`--red` = main band 
 2. **Calendar** — script.google.com signed in as **administrator@logisticswarehouse.net** (owns the dock calendar) → new project → paste the same file → set `KEY_FOR_SETUP` → run **`setupCalendar()`**.
 
 Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
+
+## Trailer photos — storage (v1.9.0)
+- The app shrinks every photo to 1600px (about 220 KB) and also saves a 360px thumbnail (about 20 KB). The board grid shows the thumbnails; tap one to see the full photo.
+- **6-month archive:** `archivePhotos()` in `gas/Code.gs` runs every hour in the CALENDAR project (administrator@logisticswarehouse.net). It moves full-size photos older than `appt_settings.photo_archive_days` (180) into Drive → **LWH Dock Photos - ArcBest / YYYY-MM / date IN|OUT PO … TRL … (conf #)**, then removes them from Supabase. Thumbnails and photo records stay, so search on the board still finds the load; archived photos show a **Drive** tag and open in Google Drive (the viewer needs access to that Drive folder).
+- Drive month folders older than `DRIVE_KEEP_MONTHS` (12) go to Drive trash. Set it to 0 to keep them forever.
+- One-time setup: paste the updated `gas/Code.gs` into the CALENDAR project and run **`setupArchive()`** (it asks for Drive permission the first time).

@@ -323,3 +323,7 @@ body.tv-mode #app { max-width: none; padding: 0; margin: 0; }
 .ph-badge { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: #eef1f4; color: #333; }
 .ph-badge.short { background: #fde7ea; color: #9E0E26; }
 .ph-badge.dmg { background: #9E0E26; color: #fff; }
+/* v1.9.0 — archived photos (full size in Google Drive, thumb kept here) */
+.ph a { position: relative; display: block; }
+.ph-arch { position: absolute; top: 5px; left: 5px; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 3px; background: rgba(13,46,74,.85); color: #fff; }
+.ph-drive { display: flex; align-items: center; justify-content: center; height: 110px; font-size: 12px; font-weight: 700; text-align: center; color: #0D2E4A; background: #eef1f4; }
