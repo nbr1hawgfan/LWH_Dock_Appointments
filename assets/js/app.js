@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '1.8.2';
+  const VERSION = '1.9.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -1109,7 +1109,11 @@
     g.fillStyle = '#fff'; g.font = '600 ' + fs + 'px Arial, Helvetica, sans-serif'; g.textBaseline = 'middle';
     g.fillText(stamp, pad, h - pad - fs / 2, w - pad * 2);
     if (src.close) src.close();
-    return { data: c.toDataURL('image/jpeg', 0.72), w, h };
+    // Small copy for the board grid (stays in Supabase even after the full photo is archived to Drive).
+    const kt = Math.min(1, 360 / Math.max(w, h)), t = document.createElement('canvas');
+    t.width = Math.round(w * kt); t.height = Math.round(h * kt);
+    t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
+    return { data: c.toDataURL('image/jpeg', 0.72), thumb: t.toDataURL('image/jpeg', 0.6), w, h };
   }
   function stampFor(a, kind) {
     const t = new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', year: '2-digit', hour: 'numeric', minute: '2-digit' });
@@ -1133,7 +1137,9 @@
       const need = $('#phNeed', m.el);
       if (need) { need.className = 'ph-need ' + (n >= PHOTO_MIN ? 'ok' : 'short'); need.textContent = n + ' of ' + PHOTO_MIN + ' required' + (n >= PHOTO_MIN ? ' ✓' : '') + (dmg ? ' · damage noted' : ''); }
       $('#phGrid', m.el).innerHTML = n ? st.photos.map((p) =>
-        '<figure class="ph' + (p.kind === 'damage' ? ' dmg' : '') + '"><a href="' + esc(p.url || '#') + '" target="_blank" rel="noopener"><img src="' + esc(p.url || '') + '" alt="' + esc(kindName(p.kind, a.direction)) + ' photo" loading="lazy"></a>' +
+        '<figure class="ph' + (p.kind === 'damage' ? ' dmg' : '') + '"><a href="' + esc(p.url || '#') + '" target="_blank" rel="noopener"' + (p.archived ? ' title="Archived — opens the full photo in Google Drive"' : '') + '>' +
+        ((p.thumb || p.url) ? '<img src="' + esc(p.thumb || p.url) + '" alt="' + esc(kindName(p.kind, a.direction)) + ' photo" loading="lazy">' : '<span class="ph-drive">Open in<br>Google Drive</span>') +
+        (p.archived ? '<span class="ph-arch">Drive</span>' : '') + '</a>' +
         '<figcaption><b>' + esc(kindName(p.kind, a.direction)) + '</b><br>' + esc(fmtStamp(p.taken_at)) + ' · ' + esc(p.taken_by || '') + (p.note ? '<br><i>' + esc(p.note) + '</i>' : '') + '</figcaption>' +
         (ed ? '<button type="button" class="ph-del" data-del="' + p.id + '" title="Delete photo" aria-label="Delete photo">×</button>' : '') + '</figure>').join('')
         : '<div class="hint">No photos yet. ' + (ed ? 'Take at least ' + PHOTO_MIN + ' — seal, trailer open and the ' + (a.direction === 'IN' ? 'product' : 'loaded trailer') + ' — plus any damage.' : '') + '</div>';
@@ -1159,7 +1165,7 @@
           busy(true, 'Saving photo ' + (done + failed + 1) + ' of ' + files.length + '…');
           try {
             const s = await shrinkPhoto(f, stampFor(a, kind));
-            const r = await photoApi({ action: 'upload', appt_id: a.id, kind, note, data: s.data, w: s.w, h: s.h });
+            const r = await photoApi({ action: 'upload', appt_id: a.id, kind, note, data: s.data, thumb: s.thumb, w: s.w, h: s.h });
             if (!r.ok) throw new Error(r.message);
             st.photos.push(r.photo); done++; draw();
           } catch (e) { if (e.message === 'signed_out') { busy(false); return; } failed++; toast((e && e.message) || 'A photo could not be saved.', true); }
@@ -1196,10 +1202,11 @@
       kv('Trailer', (a.trailer_type || '') + (a.trailer_no ? ' #' + a.trailer_no : '')) + kv('Door', a.door) + kv('Driver', [a.driver_name, a.driver_phone].filter(Boolean).join(' · ') || a.contact_name) +
       kv('Checked in', a.arrived_at ? fmtStamp(a.arrived_at) : '') + kv('Done', a.done_at ? fmtStamp(a.done_at) : '') + kv('Status', STATUS[a.status]) + '</div>' +
       (photos.some((p) => p.kind === 'damage') ? '<div class="dmg-flag">DAMAGE NOTED — ' + photos.filter((p) => p.kind === 'damage').length + ' damage photo(s), outlined in red below.</div>' : '') +
-      '<div class="grid">' + photos.map((p) => '<figure class="' + (p.kind === 'damage' ? 'dmg' : '') + '"><img src="' + esc(p.url) + '" alt=""><figcaption><b>' + esc(kindName(p.kind, a.direction)) + '</b> · ' + esc(fmtStamp(p.taken_at)) + ' · ' + esc(p.taken_by || '') + (p.note ? '<br>' + esc(p.note) : '') + '</figcaption></figure>').join('') + '</div>' +
+      '<div class="grid">' + photos.map((p) => '<figure class="' + (p.kind === 'damage' ? 'dmg' : '') + '"><img src="' + esc(p.print || p.url) + '"' + (p.thumb && p.print !== p.thumb ? ' data-fb="' + esc(p.thumb) + '"' : '') + ' alt=""><figcaption><b>' + esc(kindName(p.kind, a.direction)) + '</b> · ' + esc(fmtStamp(p.taken_at)) + ' · ' + esc(p.taken_by || '') + (p.note ? '<br>' + esc(p.note) : '') + '</figcaption></figure>').join('') + '</div>' +
       '<div class="sig"><div>Verified by: ______________________________</div><div>Date: ______________</div></div>' +
-      '<footer>8501 State Hwy 45, Fort Smith, AR · Dock 479-651-0823 · Photos stored in the LWH dock appointment record.</footer></div>' +
-      '<script>(function(){var im=[].slice.call(document.images),n=im.length,go=function(){setTimeout(function(){window.print()},300)};if(!n)return go();im.forEach(function(i){if(i.complete){if(--n===0)go()}else{i.onload=i.onerror=function(){if(--n===0)go()}}})})()<\/script></body></html>';
+      '<footer>8501 State Hwy 45, Fort Smith, AR · Dock 479-651-0823 · Photos stored in the LWH dock appointment record' + (photos.some((p) => p.archived) ? ' (older photos archived to Google Drive)' : '') + '.</footer></div>' +
+      // Archived photos load from Drive (needs a Google sign-in with access); if that fails, fall back to the small copy.
+      '<script>(function(){var im=[].slice.call(document.images),n=im.length,go=function(){setTimeout(function(){window.print()},300)},one=function(){if(--n===0)go()};if(!n)return go();im.forEach(function(i){var fb=function(){if(i.dataset.fb){var f=i.dataset.fb;i.dataset.fb=\'\';i.src=f;return true}};if(i.complete&&i.naturalWidth){one()}else if(i.complete&&fb()){i.onload=one;i.onerror=one}else{i.onload=one;i.onerror=function(){if(!fb())one()}}})})()<\/script></body></html>';
     const w = window.open('', '_blank');
     if (!w) { toast('Allow pop-ups for this site to print the photo record.', true); return; }
     w.document.open(); w.document.write(html); w.document.close();
