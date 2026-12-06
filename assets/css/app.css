@@ -349,3 +349,11 @@ body.tv-mode #app { max-width: none; padding: 0; margin: 0; }
 .ph.pend img { opacity: .55; }
 .ph.fail { border: 2px dashed #9E0E26; }
 @media (max-width: 420px) { .ph-shoot { grid-template-columns: repeat(2, 1fr); } .ph-shot { min-height: 72px; } }
+/* v2.0.0 — quick check-in from the dock board */
+.bk-quick { margin-top: -6px; width: 100%; border: 1px solid var(--line); border-top: 0; border-left: 5px solid var(--teal); background: #e3f4ef; color: #145c4d; font-family: var(--head); font-size: 14px; letter-spacing: .4px; text-transform: uppercase; padding: 7px 10px; cursor: pointer; text-align: left; }
+.bk-quick:hover { background: #cdebe2; }
+.bk-quick.door-q { border-left-color: #0D2E4A; background: #e7eef4; color: #0D2E4A; }
+.q-doors { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 8px; }
+.q-door { min-height: 58px; font-family: var(--head); font-size: 22px; font-weight: 600; background: #0D2E4A; color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
+.q-door:active { transform: scale(.96); }
+.ph-grid > .hint, .ph-grid > .note { grid-column: 1 / -1; }
