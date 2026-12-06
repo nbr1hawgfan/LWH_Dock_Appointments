@@ -370,7 +370,7 @@ function build_(kind, p) {
  * =================================================================================================== */
 const ARCHIVE_FOLDER = 'LWH Dock Photos - ArcBest';
 // Month folders older than this are moved to Drive trash (Drive empties trash after 30 days). 0 = keep forever.
-const DRIVE_KEEP_MONTHS = 12;
+const DRIVE_KEEP_MONTHS = 36;   // v2.0.0: photos now stay 13 months in Supabase first, so Drive keeps them to ~3 years total
 const PHOTO_FN = SB_URL + '/functions/v1/dock-photos';
 
 /** ARCHIVE: run once (as the Google account that should store the photos). */

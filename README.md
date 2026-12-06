@@ -38,6 +38,13 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 
 ## Trailer photos — storage (v1.9.0)
 - The app shrinks every photo to 1600px (about 220 KB) and also saves a 360px thumbnail (about 20 KB). The board grid shows the thumbnails; tap one to see the full photo.
-- **6-month archive:** `archivePhotos()` in `gas/Code.gs` runs every hour in the CALENDAR project (administrator@logisticswarehouse.net). It moves full-size photos older than `appt_settings.photo_archive_days` (180) into Drive → **LWH Dock Photos - ArcBest / YYYY-MM / date IN|OUT PO … TRL … (conf #)**, then removes them from Supabase. Thumbnails and photo records stay, so search on the board still finds the load; archived photos show a **Drive** tag and open in Google Drive (the viewer needs access to that Drive folder).
-- Drive month folders older than `DRIVE_KEEP_MONTHS` (12) go to Drive trash. Set it to 0 to keep them forever.
+- **Retention (v2.0.0):** full photos stay in Supabase **13 months** (`photo_archive_days` = 395; ArcBest requires 6, prefers 12) so the customer photo viewer can show them. After that they move to Drive.
+- **Archive:** `archivePhotos()` in `gas/Code.gs` runs every hour in the CALENDAR project (administrator@logisticswarehouse.net). It moves full-size photos older than `appt_settings.photo_archive_days` (180) into Drive → **LWH Dock Photos - ArcBest / YYYY-MM / date IN|OUT PO … TRL … (conf #)**, then removes them from Supabase. Thumbnails and photo records stay, so search on the board still finds the load; archived photos show a **Drive** tag and open in Google Drive (the viewer needs access to that Drive folder).
+- Drive month folders older than `DRIVE_KEEP_MONTHS` (36) go to Drive trash. Set it to 0 to keep them forever.
 - One-time setup: paste the updated `gas/Code.gs` into the CALENDAR project and run **`setupArchive()`** (it asks for Drive permission the first time).
+
+## Taking photos (v2.0.0)
+- Photos are at the **top** of the load window: four big buttons — **Seal · Trailer open · Product/Loaded · Damage**. One tap opens the camera already tagged; each turns green with a count once taken.
+- Photos save in the background ("Saving 2 photos… keep shooting"), so you can take the next one right away. If one fails it shows a **Retry** button.
+- **Seal #** sits next to the buttons, is saved with the load, burned into every photo stamp, printed on the photo record and searchable.
+- BOL/paperwork, Other, and Add from library are under **More photo types**.
