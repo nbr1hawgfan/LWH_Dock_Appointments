@@ -356,3 +356,4 @@ body.tv-mode #app { max-width: none; padding: 0; margin: 0; }
 .q-doors { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 8px; }
 .q-door { min-height: 58px; font-family: var(--head); font-size: 22px; font-weight: 600; background: #0D2E4A; color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
 .q-door:active { transform: scale(.96); }
+.ph-grid > .hint, .ph-grid > .note { grid-column: 1 / -1; }
