@@ -48,3 +48,4 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - Photos save in the background ("Saving 2 photos… keep shooting"), so you can take the next one right away. If one fails it shows a **Retry** button.
 - **Seal #** sits next to the buttons, is saved with the load, burned into every photo stamp, printed on the photo record and searchable.
 - BOL/paperwork, Other, and Add from library are under **More photo types**.
+- **Quick check-in from the board:** today's booked loads show a **✓ Check in** bar under the card. Tap it, fix the trailer # if needed, tap the dock door → the load is checked in and **At door** in one step (or "Check in only — no door yet"). Checked-in loads show **Assign door →**.

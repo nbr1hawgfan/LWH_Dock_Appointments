@@ -702,6 +702,7 @@
         ? '<div class="tm brk">' + fmtT(fromMin(r.brk.s)).replace(' ', '&nbsp;') + '</div><div class="cell brk-row" style="grid-column:span 2">' + esc(r.brk.label) + ' · ' + fmtT(fromMin(r.brk.s)) + ' – ' + fmtT(fromMin(r.brk.e)) + '</div>'
         : '<div class="tm' + (r.m === nowRow ? ' now' : '') + '">' + fmtT(fromMin(r.m)).replace(' ', '&nbsp;') + '</div>' + cell('IN', r.m) + cell('OUT', r.m)).join('') + '</div>' + blockListHtml(blocks);
     $$('#lanes .bk').forEach((b) => b.onclick = () => apptModal(Number(b.dataset.id)));
+    $$('#lanes [data-q]').forEach((b) => b.onclick = () => quickCheckIn(Number(b.dataset.q)));
     $$('#lanes .open-slot').forEach((b) => b.onclick = () => teamBookModal({ date: d, dir: b.dataset.dir, t: b.dataset.t }));
     $$('#lanes [data-unblock]').forEach((b) => b.onclick = () => delBlock(Number(b.dataset.unblock)));
   }
@@ -734,7 +735,43 @@
     return '<button type="button" class="bk ' + a.direction + ' ' + a.status + (late ? ' late' : '') + '" data-id="' + a.id + '">' +
       '<div class="c">' + esc(carrierOf(a)) + '</div><div class="r">' + esc(a.ref_no) + ' · ' + esc(a.trailer_type) + (a.local_time.slice(3) !== '00' && a.local_time.slice(3) !== '30' ? ' · ' + fmtT(a.local_time) : '') + '</div>' +
       (a.ship && a.ship.length ? '<div class="ship-line">' + esc(shipTxt(a.ship)) + '</div>' : '') +
-      '<div class="m"><span class="st st-' + (late ? 'LATE' : a.status) + '">' + (late ? 'Late' : STATUS[a.status]) + '</span>' + (a.door ? '<span class="door">Door ' + esc(a.door) + '</span>' : '') + photoBadge(a) + '</div></button>';
+      '<div class="m"><span class="st st-' + (late ? 'LATE' : a.status) + '">' + (late ? 'Late' : STATUS[a.status]) + '</span>' + (a.door ? '<span class="door">Door ' + esc(a.door) + '</span>' : '') + photoBadge(a) + '</div></button>' +
+      quickBtn(a, d, now);
+  }
+  // v2.0.0 — check in / assign a door straight from the board (today and earlier only), no need to open the load
+  function quickBtn(a, d, now) {
+    if (d > now.date) return '';
+    if (a.status === 'BOOKED' || a.status === 'NO_SHOW') return '<button type="button" class="bk-quick" data-q="' + a.id + '">✓ Check in</button>';
+    if (a.status === 'ARRIVED') return '<button type="button" class="bk-quick door-q" data-q="' + a.id + '">Assign door →</button>';
+    return '';
+  }
+  function quickCheckIn(id) {
+    const a = findAppt(id);
+    if (!a) return;
+    const st = S.team.data ? S.team.data.settings : null;
+    const doors = st ? String(a.direction === 'IN' ? st.doors_in : st.doors_out).split(',').map((x) => x.trim()).filter(Boolean) : [];
+    const checked = a.status === 'ARRIVED';
+    const m = modal((checked ? 'Assign door' : 'Check in') + ' · ' + DIRNAME[a.direction],
+      '<div style="font-weight:700;font-size:16px">' + esc(carrierOf(a)) + '</div><div class="hint" style="margin:2px 0 12px">PO/BOL ' + esc(a.ref_no) + ' · ' + fmtT(a.local_time) + ' · ' + esc(a.conf_no) + '</div>' +
+      '<div class="field"><label>Trailer #</label><input class="input" id="qTrl" value="' + esc(a.trailer_no || '') + '" autocapitalize="characters"></div>' +
+      '<div class="lbl-sm">Tap the dock door</div><div class="q-doors">' +
+        (doors.length ? doors.map((x) => '<button type="button" class="q-door" data-door="' + esc(x) + '">' + esc(x) + '</button>').join('') : '<div class="hint">No doors set up in Settings.</div>') + '</div>' +
+      (checked ? '' : '<button type="button" class="btn btn-ghost btn-block" id="qOnly" style="margin-top:12px">Check in only — no door yet</button>') +
+      '<div class="hint" style="margin-top:10px">Picking a door marks the load <b>At door</b>. If the carrier turned on notifications, they get the door number too.</div>',
+      '<button class="btn btn-ghost" type="button" id="qOpen">Open full load</button><button class="btn btn-ghost" type="button" id="qX">Cancel</button>');
+    $('#qTrl', m.el).addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); });
+    $('#qX', m.el).onclick = () => m.close();
+    $('#qOpen', m.el).onclick = () => { m.close(); apptModal(a.id); };
+    const save = async (p, label) => {
+      busy(true, 'Saving…');
+      try {
+        const r = await trpc('appt_admin_update', { p_id: a.id, p: Object.assign({ trailer_no: $('#qTrl', m.el).value }, p) });
+        if (!r.ok) { toast(r.message, true); return; }
+        m.close(); toast(label); if (window.lwhTrack) window.lwhTrack('quick_checkin'); await refreshCurrent(true);
+      } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }
+    };
+    $$('.q-door', m.el).forEach((b) => b.onclick = () => save({ status: 'AT_DOOR', door: b.dataset.door }, carrierOf(a) + ' checked in · Door ' + b.dataset.door + '.'));
+    const only = $('#qOnly', m.el); if (only) only.onclick = () => save({ status: 'ARRIVED' }, carrierOf(a) + ' checked in.');
   }
 
   function findAppt(id) { return (S.team.data && S.team.data.appointments.find((a) => a.id === id)) || (S.team.cal && S.team.cal.appointments.find((a) => a.id === id)) || (S.team.search || []).find((a) => a.id === id); }
