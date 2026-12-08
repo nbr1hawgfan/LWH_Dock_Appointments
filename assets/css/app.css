@@ -357,3 +357,86 @@ body.tv-mode #app { max-width: none; padding: 0; margin: 0; }
 .q-door { min-height: 58px; font-family: var(--head); font-size: 22px; font-weight: 600; background: #0D2E4A; color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
 .q-door:active { transform: scale(.96); }
 .ph-grid > .hint, .ph-grid > .note { grid-column: 1 / -1; }
+
+/* ---------- v2.1.0 — Done highlight, Doors now, Inbound / Outbound tabs ---------- */
+/* Done: the whole card goes green so finished loads read at a glance */
+.bk.DONE { background: #cdeccf; border-color: #7cc48f; border-left-color: #2f8f4e; }
+.bk.DONE .c, .bk.DONE .r { color: #14532d; }
+.bk.DONE:hover { background: #bfe5c3; }
+.bk.DONE .done-ck { display: inline-block; background: #2f8f4e; color: #fff; font-size: 12px; line-height: 18px; width: 18px; height: 18px; text-align: center; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+
+/* tiles that switch the board to one direction */
+button.tile[data-f] .tile-go { color: var(--muted); font-weight: 700; }
+button.tile.focus-on { outline: 3px solid var(--teal); outline-offset: -3px; }
+
+/* Both / Inbound / Outbound tabs */
+.ftabs { display: grid; grid-template-columns: .7fr 1fr 1fr; gap: 6px; margin: 0 0 12px; }
+.ftabs button { background: #fff; border: 1px solid var(--line); border-bottom: 4px solid var(--line); padding: 10px 8px; cursor: pointer; font-family: var(--head); font-size: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--ink); min-height: 52px; }
+.ftabs button.IN { border-bottom-color: var(--in); } .ftabs button.OUT { border-bottom-color: var(--out); } .ftabs button.both { border-bottom-color: var(--black); }
+.ftabs button.on { background: var(--black); color: #fff; border-color: var(--black); }
+.ftabs button.on.IN { background: var(--in); border-color: var(--in); } .ftabs button.on.OUT { background: var(--out); border-color: var(--out); }
+.ftabs .ft-n { display: block; font-family: var(--body, inherit); font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; opacity: .85; }
+
+/* one direction: single wide lane with bigger, thumb-friendly cards */
+.lanes.one { grid-template-columns: 90px 1fr; }
+.lanes.one .cell { padding: 8px; gap: 8px; }
+.lanes.one .bk { padding: 12px 14px; }
+.lanes.one .bk .c { font-size: 17px; }
+.lanes.one .bk .r { font-size: 15px; }
+.lanes.one .bk .door { font-size: 15px; padding: 2px 9px; }
+.lanes.one .bk .st { font-size: 13px; }
+.lanes.one .bk-quick { font-size: 17px; padding: 13px 14px; min-height: 50px; }
+.lanes.one .tm { font-size: 18px; }
+
+/* Doors now */
+.doors { background: #fff; border: 1px solid var(--line); border-top: 4px solid var(--black); margin: 0 0 12px; }
+.doors summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; font-family: var(--head); font-size: 16px; text-transform: uppercase; letter-spacing: .5px; list-style: none; }
+.doors summary::-webkit-details-marker { display: none; }
+.doors summary::after { content: '▾'; color: var(--muted); }
+.doors:not([open]) summary::after { content: '▸'; }
+.doors summary b { margin-left: auto; font-size: 14px; color: var(--ink-2); font-weight: 600; }
+.dr-grp { padding: 0 12px 10px; }
+.dr-lbl { font-family: var(--head); font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--ink-2); margin-bottom: 5px; padding-left: 7px; border-left: 4px solid var(--in); }
+.dr-lbl.out { border-left-color: var(--out); }
+.dr-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.dr { border: 1px solid var(--line); padding: 7px 8px; text-align: left; min-height: 78px; font: inherit; color: var(--ink); background: #fff; }
+.dr .dn { font-family: var(--head); font-size: 22px; font-weight: 700; line-height: 1; }
+.dr .dn small { font-size: 12px; color: #9E0E26; }
+.dr .dt { font-weight: 700; font-size: 13.5px; margin-top: 4px; }
+.dr .dl { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+.dr .dx { font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dr.free { background: #f6f6f6; color: var(--muted); }
+.dr.free .dt { font-weight: 600; text-transform: uppercase; font-size: 12px; letter-spacing: .5px; }
+.dr.occ { cursor: pointer; background: #EDE7F8; border-color: #cbbbe6; border-top: 4px solid #5A2D91; }
+.dr.occ:hover { box-shadow: 0 3px 10px rgba(0,0,0,.1); }
+.dr.occ.stale { background: #FFF3DF; border-top-color: #E39400; }
+
+@media (max-width: 720px) {
+  .ftabs button { font-size: 15px; padding: 8px 4px; }
+  .lanes.one { grid-template-columns: 64px 1fr; }
+  .lanes.one .tm { font-size: 15px; padding: 10px 6px; }
+  .dr { padding: 6px; min-height: 72px; }
+  .dr .dn { font-size: 20px; }
+  .dr .dt, .dr .dl { font-size: 12.5px; }
+}
+@media (max-width: 380px) { .dr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* single lane: finished loads shrink so the trucks still to work stay on screen */
+.lanes.one .bk.DONE { padding: 7px 12px; }
+.lanes.one .bk.DONE .c { font-size: 15px; }
+.lanes.one .bk.DONE .r { font-size: 13.5px; }
+.lanes.one .bk.DONE .ship-line { display: none; }
+/* Doors now — PC: inbound and outbound doors side by side; phone: 4 across, compact */
+.doors[open] { display: block; }
+@media (min-width: 900px) {
+  .doors .dr-wrap { display: grid; grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 720px) {
+  .dr-grp { padding: 0 8px 8px; }
+  .dr-grid { gap: 4px; }
+  .dr { min-height: 0; padding: 5px 5px 6px; }
+  .dr .dn { font-size: 19px; }
+  .dr .dt { font-size: 12px; margin-top: 2px; }
+  .dr .dl { font-size: 11.5px; }
+  .dr .dx { display: none; }
+}
+@media (max-width: 380px) { .dr-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
