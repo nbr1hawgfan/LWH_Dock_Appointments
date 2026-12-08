@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.1.0';
+  const VERSION = '2.2.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -40,7 +40,7 @@
   // phone numbers in text become tap-to-call links
   const linkPhones = (t) => esc(t).replace(/\(?\b\d{3}\)?[-.\s]?\d{3}[-.\s]\d{4}\b/g, (m) => '<a href="tel:+1' + m.replace(/\D/g, '') + '">' + m + '</a>');
   const ENTRY_CAPTION = 'Doors 34–41 are used for loading and unloading. Call 479-651-0823 for your door assignment. Paperwork may say 8501 State Hwy 45; we are the building just south of Americold.';
-  const entryPhoto = () => '<figure class="entry-photo"><a href="assets/img/entrance.jpg?v=3" target="_blank" rel="noopener"><img src="assets/img/entrance.jpg?v=3" alt="Logistics Warehouse – ArcBest dock doors" loading="lazy"><span class="photo-tag">Logistics Warehouse · ArcBest</span></a><figcaption>' + linkPhones(ENTRY_CAPTION) + '</figcaption></figure>';
+  const entryPhoto = () => (S.cfg && S.cfg.site_id && S.cfg.site_id !== 1) ? '' : '<figure class="entry-photo"><a href="assets/img/entrance.jpg?v=3" target="_blank" rel="noopener"><img src="assets/img/entrance.jpg?v=3" alt="Logistics Warehouse – ArcBest dock doors" loading="lazy"><span class="photo-tag">Logistics Warehouse · ArcBest</span></a><figcaption>' + linkPhones(ENTRY_CAPTION) + '</figcaption></figure>';
   const mapEmbed = (h) => '<div class="map-box"><iframe title="Map to ' + esc(S.cfg.site_address) + '" loading="lazy" referrerpolicy="no-referrer-when-downgrade" style="height:' + (h || 220) + 'px" src="https://maps.google.com/maps?q=' + encodeURIComponent(mapQ()) + '&z=15&output=embed"></iframe>' +
     '<div class="map-links"><a href="' + mapsUrl() + '" target="_blank" rel="noopener">Get directions</a><a href="' + mapView() + '" target="_blank" rel="noopener">Open in Google Maps</a></div></div>';
 
@@ -120,6 +120,36 @@
   };
   const teamMode = () => !!S.team.token;
 
+  // ---------- locations (v2.2.0) ----------
+  // Every location has its own hours, doors, slot rules and emails. Hwy 45 is location 1.
+  // Carriers only see a location picker once a second location is switched on in Settings.
+  const siteList = () => (S.cfg && S.cfg.sites) || [];
+  const multiSite = () => siteList().length > 1;
+  const siteName = (id, list) => { const x = (list || siteList()).find((z) => z.id === id); return x ? (x.short || x.name) : ''; };
+  async function useSite(id) {
+    id = Number(id) || 1;
+    if (S.cfg && S.cfg.site_id === id) return;
+    S.cfg = await rpc('appt_public_config', { p_site: id });
+    $('#footAddr').textContent = S.cfg.site_address;
+    renderChrome();
+  }
+  // team: which location the board, calendar, blocks and settings are showing
+  const teamSite = () => S.team.site || LS.get('team_site', 1) || 1;
+  const teamSites = () => S.team.sites || LS.get('team_sites', []);
+  function setTeamSites(list, cur) {
+    if (!Array.isArray(list)) return;
+    const same = JSON.stringify(list) === JSON.stringify(teamSites());
+    S.team.sites = list; LS.set('team_sites', list);
+    if (cur && cur !== S.team.site) { S.team.site = cur; LS.set('team_site', cur); }
+    if (!same) renderChrome();
+  }
+  function setTeamSite(id) {
+    S.team.site = Number(id) || 1; LS.set('team_site', S.team.site);
+    S.team.data = null; S.team.cal = null;
+    if (window.lwhTrack) window.lwhTrack('team_site_' + S.team.site);
+    go(S.view === 'tbook' ? 'board' : S.view);
+  }
+
   // ---------- clock + weather ----------
   function tickClock() {
     $('#clock').textContent = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date());
@@ -163,6 +193,15 @@
       : '<button type="button" class="team-btn" id="hdrTeam" aria-label="LWH team sign in"><span class="tb-ico">🔒</span><span class="tb-txt"><span class="tb-lwh">LWH </span>Team</span></button>';
     const ht = $('#hdrTeam'); if (ht) ht.onclick = () => go('login');
     $('#teamLink').textContent = teamMode() ? 'Sign out of team view' : 'LWH team sign in';
+    // location: carriers see the name; the team gets a switcher (only with 2+ locations)
+    const bs = $('#brandSite');
+    if (bs) {
+      const ts = teamSites();
+      if (teamMode() && ts.length > 1) {
+        bs.innerHTML = '<select class="site-sel" id="siteSel" aria-label="Location">' + ts.map((x) => '<option value="' + x.id + '"' + (x.id === teamSite() ? ' selected' : '') + '>' + esc(x.short || x.name) + (x.active ? '' : ' (off)') + '</option>').join('') + '</select>';
+        $('#siteSel').onchange = (e) => setTeamSite(e.target.value);
+      } else bs.innerHTML = !teamMode() && multiSite() && S.cfg ? ' · ' + esc(siteName(S.cfg.site_id)) : '';
+    }
   }
   function mineCount() {
     const n = LS.get('mine', []).filter((x) => !x.date || x.date >= ctNow().date).length;
@@ -193,6 +232,7 @@
   //  CARRIER
   // =====================================================================
   function vHome() {
+    if (multiSite() && !LS.get('site', null)) return vPickSite();
     const c = S.cfg;
     const mine = LS.get('mine', []).filter((x) => x.date >= ctNow().date).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     const hrs = c.hours.filter((h) => h.is_open);
@@ -202,6 +242,7 @@
     app().innerHTML =
       '<div class="hero"><h1>Schedule a dock appointment</h1>' +
       '<p>Book, change or cancel your pickup or delivery in about a minute. You\'ll get a confirmation by email.</p>' +
+      (multiSite() ? '<div class="site-now"><b>' + esc(siteName(c.site_id)) + '</b><button type="button" class="link-btn" id="chgSite">Change location</button></div>' : '') +
       '<div class="addr">📍 ' + esc(c.site_address) + '</div>' +
       (hrsTxt ? '<div class="hint" style="margin-top:4px">Dock hours: ' + esc(hrsTxt) + '</div>' : '') + (cutTxt ? '<div class="hint" style="margin-top:2px"><b>' + esc(cutTxt) + '</b></div>' : '') + entryPhoto() + mapEmbed(200) + '</div>' +
       '<div class="dir-pick">' +
@@ -213,7 +254,17 @@
     $$('.dir-btn').forEach((b) => b.onclick = () => startBook(b.dataset.d));
     $('#qFind').onclick = () => go('find');
     $('#qMine').onclick = () => go('mine');
+    const cs = $('#chgSite'); if (cs) cs.onclick = () => vPickSite();
     if (mine.length) loadMine($('#homeMine'), 3);
+  }
+  function vPickSite() {
+    app().innerHTML = '<div class="hero"><h1>Which location?</h1><p>Pick the Logistics Warehouse building you are delivering to or picking up from.</p></div>' +
+      '<div class="site-pick">' + siteList().map((x) => '<button type="button" class="site-btn" data-s="' + x.id + '"><b>' + esc(x.short || x.name) + '</b><span>' + esc(x.address || '') + '</span></button>').join('') + '</div>';
+    $$('.site-btn').forEach((b) => b.onclick = async () => {
+      busy(true, 'Loading…');
+      try { LS.set('site', Number(b.dataset.s)); await useSite(b.dataset.s); if (window.lwhTrack) window.lwhTrack('site_' + b.dataset.s); go('home'); }
+      catch (e) { toast(e.message, true); } finally { busy(false); }
+    });
   }
 
   function startBook(dir, resched) {
@@ -223,7 +274,7 @@
 
   async function loadDays(from, n) {
     const b = S.book;
-    const r = await rpc('appt_availability', { p_dir: b.dir, p_from: from, p_days: n, p_exclude_conf: b.resched ? b.resched.c : null });
+    const r = await rpc('appt_availability', { p_dir: b.dir, p_from: from, p_days: n, p_exclude_conf: b.resched ? b.resched.c : null, p_site: S.cfg.site_id || 1 });
     if (!r.ok) throw new Error(r.message);
     b.interval = r.interval_min;
     r.days.forEach((d) => { const i = b.days.findIndex((x) => x.date === d.date); if (i >= 0) b.days[i] = d; else b.days.push(d); });
@@ -388,7 +439,7 @@
     const remember = $('#remember').checked; LS.set('remember', remember);
     busy(true, 'Booking your appointment…');
     try {
-      const r = await rpc('appt_book', { p: Object.assign({}, f, { direction: b.dir, start: b.slot.start }) });
+      const r = await rpc('appt_book', { p: Object.assign({}, f, { direction: b.dir, start: b.slot.start, site_id: S.cfg.site_id || 1 }) });
       if (!r.ok) {
         if (['full', 'blocked', 'too_soon', 'past'].includes(r.error)) {
           toast(r.message, true); b.form = f; b.slot = null; b.days = []; go('book', { keep: true });
@@ -502,6 +553,7 @@
       const r = await rpc('appt_get', { p_conf: c, p_key: k });
       if (!r.ok) { toast(r.message, true); return go('find'); }
       rememberMine(r.appointment, r.token);
+      if (r.appointment.site_id) await useSite(r.appointment.site_id);
       S.manage = r; go('manage');
     } catch (e) { toast(e.message, true); } finally { busy(false); }
   }
@@ -609,8 +661,14 @@
     S.team.token = null; LS.del('team_token'); LS.del('team_name'); LS.del('team_role');
     go('home');
   }
+  const SITE_ARG = ['appt_admin_board', 'appt_admin_save_settings', 'appt_admin_send_wms'];
+  const SITE_IN_P = ['appt_admin_book', 'appt_admin_block_add'];
   async function trpc(fn, args) {
+    args = Object.assign({}, args);
+    if (SITE_ARG.includes(fn) && args.p_site == null) args.p_site = teamSite();
+    if (SITE_IN_P.includes(fn)) args.p = Object.assign({ site_id: teamSite() }, args.p);
     const r = await rpc(fn, Object.assign({ p_token: S.team.token }, args));
+    if (r && r.error === 'not_allowed' && SITE_ARG.includes(fn) && teamSite() !== 1 && /location/.test(r.message || '')) { S.team.site = 1; LS.set('team_site', 1); }
     if (r && r.error === 'signed_out') { S.team.token = null; LS.del('team_token'); toast('Please sign in again.', true); go('login'); throw new Error('signed_out'); }
     return r;
   }
@@ -649,7 +707,7 @@
       const r = await trpc('appt_admin_board', { p_from: ws, p_to: addDays(ws, 6) });
       if (!r.ok) { toast(r.message, true); return; }
       S.team.data = r; S.team.role = r.me.role; LS.set('team_role', r.me.role);
-      setTeamLinks(r.settings && r.settings.team_links);
+      setTeamLinks(r.settings && r.settings.team_links); setTeamSites(r.sites, r.site_id);
       renderBoard();
     } catch (e) { if (!quiet && e.message !== 'signed_out') $('#lanes').innerHTML = '<div class="note bad">' + esc(e.message) + '</div>'; }
   }
@@ -926,7 +984,7 @@
   }
 
   async function slotSelect(dir, date, cur, excludeConf) {
-    const r = await rpc('appt_availability', { p_dir: dir, p_from: date, p_days: 1, p_exclude_conf: excludeConf || null, p_admin_token: S.team.token });
+    const r = await rpc('appt_availability', { p_dir: dir, p_from: date, p_days: 1, p_exclude_conf: excludeConf || null, p_admin_token: S.team.token, p_site: teamSite() });
     const d = r.days && r.days[0];
     if (!d || !d.open || !d.slots.length) return '<option value="">Dock closed this day</option>';
     const why = { full: 'FULL', blocked: 'BLOCKED', past: 'PAST', day_full: 'DAY FULL', cutoff: 'PAST CUTOFF' };
@@ -1100,7 +1158,7 @@
   function vTV() {
     document.body.classList.add('tv-mode');
     app().innerHTML = '<div class="tv">' +
-      '<div class="tv-top"><div class="tv-brand"><img src="assets/img/logo.png" alt=""><div><div class="tv-t1">Logistics Warehouse · ArcBest</div><div class="tv-t2">Dock Board</div></div></div>' +
+      '<div class="tv-top"><div class="tv-brand"><img src="assets/img/logo.png" alt=""><div><div class="tv-t1">Logistics Warehouse · ArcBest' + (teamSites().length > 1 ? ' · ' + esc(siteName(teamSite(), teamSites())) : '') + '</div><div class="tv-t2">Dock Board</div></div></div>' +
       '<div class="tv-mid" id="tvDate"></div><div class="tv-right"><div class="tv-clock" id="tvClock"></div><div class="tv-wx" id="tvWx"></div></div>' +
       '</div>' +
       '<div class="tv-cols"><section class="tv-col in"><div class="tv-h"><span>Inbound</span><b id="tvInCnt"></b></div><div class="tv-rows" id="tvIn"></div></section>' +
@@ -1607,7 +1665,8 @@
     try { R = await trpc('appt_admin_board', { p_from: today, p_to: today }); U = await trpc('appt_admin_users', { p_action: 'list' }); } catch (e) { return; }
     const s = R.settings, ed = canEdit(), dis = ed ? '' : ' disabled';
     const num = (n, l, v, h, min, max) => '<div class="field"><label>' + l + '</label><input class="input" type="number" name="' + n + '" value="' + v + '" min="' + min + '" max="' + max + '"' + dis + '>' + (h ? '<div class="hint">' + h + '</div>' : '') + '</div>';
-    app().innerHTML = '<div class="page-head"><div><h1>Settings</h1><p>' + (s.updated_by ? 'Last changed by ' + esc(s.updated_by) + ' · ' + esc(fmtStamp(s.updated_at)) : '') + '</p></div></div>' +
+    const sites = R.sites || [], allSites = !(R.me && R.me.sites && R.me.sites.length), multi = sites.length > 1;
+    app().innerHTML = '<div class="page-head"><div><h1>Settings' + (multi ? ' · ' + esc(s.site_short || siteName(s.site_id, sites)) : '') + '</h1><p>' + (multi ? 'These settings are for this location only. Switch locations at the top. ' : '') + (s.updated_by ? 'Last changed by ' + esc(s.updated_by) + ' · ' + esc(fmtStamp(s.updated_at)) : '') + '</p></div></div>' +
       '<form id="fSet"><div class="grid grid-2">' +
       '<div class="card"><div class="card-head"><h2>Appointment slots</h2></div><div class="card-body">' +
       '<div class="field"><label>Appointment length</label><div class="seg" id="ivSeg">' + [15, 20, 30, 60].map((v) => '<button type="button" data-v="' + v + '" class="' + (s.interval_min === v ? 'on' : '') + '"' + dis + '>' + v + ' min</button>').join('') + '</div>' +
@@ -1633,6 +1692,8 @@
       '<div class="field"><label>WMS email time</label><select class="input" name="wms_hour"' + dis + '>' + Array.from({ length: 24 }, (_, h) => '<option value="' + h + '"' + (Number(s.wms_hour) === h ? ' selected' : '') + '>' + fmtT(String(h).padStart(2, '0') + ':00') + '</option>').join('') + '</select></div>' +
       '<div class="field"><label>ArcBest emails</label><textarea class="input" name="customer_emails" rows="2"' + dis + '>' + esc(s.customer_emails) + '</textarea><div class="hint">Optional. Get the same team emails.</div></div></div></div>' +
       '<div class="card"><div class="card-head"><h2>Carrier info</h2></div><div class="card-body">' +
+      '<div class="row-2"><div class="field"><label>Location name</label><input class="input" name="site_short" value="' + esc(s.site_short || '') + '" placeholder="Hwy 45"' + dis + '><div class="hint">Short name carriers pick from once there is more than one location.</div></div>' +
+      (s.site_id !== 1 ? '<div class="field"><label>Taking bookings</label><label class="switch" style="margin-top:10px"><input type="checkbox" id="sActive" ' + (s.active ? 'checked' : '') + dis + '> Live for carriers</label><div class="hint">Off = only the team sees it. Turn on when the building is ready.</div></div>' : '<div></div>') + '</div>' +
       '<div class="field"><label>Site address</label><input class="input" name="site_address" value="' + esc(s.site_address) + '"' + dis + '></div>' +
       '<div class="row-2"><div class="field"><label>Map pin latitude</label><input class="input" name="site_lat" value="' + esc(s.site_lat) + '"' + dis + '></div>' +
       '<div class="field"><label>Map pin longitude</label><input class="input" name="site_lng" value="' + esc(s.site_lng) + '"' + dis + '></div></div>' +
@@ -1649,13 +1710,49 @@
       '<div class="field"><label>Notifications</label><div class="btn-row"><button class="btn btn-red btn-sm" type="button" id="pOn">Turn on</button><button class="btn btn-ghost btn-sm" type="button" id="pOff">Turn off</button></div>' +
       '<div class="hint">New bookings, reschedules, cancels and late arrivals.' + (isIOS && !standalone() ? ' On iPhone, add this app to your Home Screen first.' : '') + '</div></div>' +
       '<div class="field"><label>Change my PIN</label><div style="display:flex;gap:8px"><input class="input" id="myPin" inputmode="numeric" maxlength="8" placeholder="New PIN"><button class="btn btn-black btn-sm" type="button" id="myPinGo">Save</button></div></div>' +
-      '<div class="hint">Version ' + VERSION + '</div></div></div></div>';
+      '<div class="hint">Version ' + VERSION + '</div></div></div></div>' +
+      (ed && allSites ? '<div class="card" style="margin-top:16px"><div class="card-head"><h2>Locations</h2></div><div class="card-body flush">' +
+        sites.map((x) => '<div class="list-row"><div class="grow"><div class="t">' + esc(x.short || x.name) + (x.active ? ' <span class="st st-DONE">Live</span>' : ' <span class="st st-CANCELLED">Off</span>') + '</div><div class="s">' + esc(x.address || '') + '</div></div>' +
+          (x.id !== teamSite() ? '<button class="btn btn-ghost btn-sm" type="button" data-site="' + x.id + '">Open</button>' : '<span class="hint">Showing</span>') + '</div>').join('') + '</div>' +
+        '<div class="card-body"><div class="lbl-sm">Add a location</div><div class="hint" style="margin-bottom:10px">Starts with Hwy 45\'s slot rules and hours, no doors or team emails, and switched off for carriers. Fill in its settings, then turn it on.</div>' +
+        '<div class="row-2"><div class="field"><label>Name (short)</label><input class="input" id="nsShort" placeholder="e.g. Zero St"></div><div class="field"><label>Code (letters/numbers)</label><input class="input" id="nsCode" placeholder="e.g. zerost"></div></div>' +
+        '<div class="field"><label>Full name</label><input class="input" id="nsName" placeholder="Logistics Warehouse – Zero Street"></div>' +
+        '<div class="field"><label>Address</label><input class="input" id="nsAddr"></div>' +
+        '<button class="btn btn-black btn-sm" type="button" id="nsAdd">Add location</button></div></div>' : '');
     const renderUsers = (items) => {
-      $('#uList').innerHTML = items.map((u) => '<div class="list-row"><div class="grow"><div class="t">' + esc(u.name) + (u.role === 'viewer' ? ' <span class="st st-CANCELLED">View only</span>' : '') + '</div><div class="s">' + esc(u.email || '') + (u.last_login ? ' · last in ' + esc(fmtStamp(u.last_login)) : ' · never signed in') + '</div></div>' +
+      const where = (u) => !multi ? '' : ' · ' + (u.sites && u.sites.length ? u.sites.map((id) => siteName(id, sites)).join(', ') : 'All locations');
+      $('#uList').innerHTML = items.map((u) => '<div class="list-row"><div class="grow"><div class="t">' + esc(u.name) + (u.role === 'viewer' ? ' <span class="st st-CANCELLED">View only</span>' : '') + '</div><div class="s">' + esc(u.email || '') + (u.last_login ? ' · last in ' + esc(fmtStamp(u.last_login)) : ' · never signed in') + esc(where(u)) + '</div></div>' +
+        (ed && allSites && multi ? '<button class="btn btn-ghost btn-sm" type="button" data-us="' + u.id + '">Locations</button>' : '') +
         (ed && u.name !== S.team.name ? '<button class="btn btn-ghost btn-sm" type="button" data-rm="' + u.id + '">Remove</button>' : '') + '</div>').join('');
+      $$('#uList [data-us]').forEach((b) => b.onclick = () => {
+        const u = items.find((x) => x.id === Number(b.dataset.us)), cur = u.sites || [];
+        const m = modal('Locations · ' + u.name, '<p class="hint" style="margin-bottom:10px">Leave all unchecked for every location.</p>' +
+          sites.map((x) => '<label class="switch" style="display:flex;margin:8px 0"><input type="checkbox" value="' + x.id + '"' + (cur.includes(x.id) ? ' checked' : '') + '> ' + esc(x.short || x.name) + '</label>').join(''),
+          '<button class="btn btn-ghost" type="button" id="usX">Cancel</button><button class="btn btn-red" type="button" id="usGo">Save</button>');
+        $('#usX', m.el).onclick = () => m.close();
+        $('#usGo', m.el).onclick = async () => {
+          const pick = $$('input:checked', m.el).map((i) => Number(i.value));
+          const r = await trpc('appt_admin_users', { p_action: 'sites', p: { id: u.id, sites: pick.length === sites.length ? [] : pick } });
+          if (!r.ok) { toast(r.message, true); return; }
+          m.close(); toast('Locations saved.'); renderUsers(r.items);
+        };
+      });
       $$('#uList [data-rm]').forEach((b) => b.onclick = async () => { if (!confirm('Remove this user?')) return; const r = await trpc('appt_admin_users', { p_action: 'remove', p: { id: Number(b.dataset.rm) } }); if (r.ok) renderUsers(r.items); else toast(r.message, true); });
     };
     renderUsers(U.items || []);
+    $$('[data-site]').forEach((b) => b.onclick = () => setTeamSite(b.dataset.site));
+    const ns = $('#nsAdd');
+    if (ns) ns.onclick = async () => {
+      const p = { site_short: $('#nsShort').value, code: $('#nsCode').value || $('#nsShort').value, site_name: $('#nsName').value || $('#nsShort').value, site_address: $('#nsAddr').value };
+      if (!p.site_short.trim()) { toast('Give the location a short name.', true); return; }
+      busy(true, 'Adding…');
+      try {
+        const r = await trpc('appt_admin_site_add', { p });
+        if (!r.ok) { toast(r.message, true); return; }
+        toast('Location added. It is off for carriers until you turn it on.');
+        setTeamSites(r.sites); setTeamSite(r.site_id);
+      } catch (er) { if (er.message !== 'signed_out') toast(er.message, true); } finally { busy(false); }
+    };
     let iv = s.interval_min;
     $$('#ivSeg button').forEach((b) => b.onclick = () => { iv = Number(b.dataset.v); $$('#ivSeg button').forEach((x) => x.classList.toggle('on', x === b)); });
     $('#fSet').onsubmit = async (e) => {
@@ -1674,13 +1771,14 @@
         if (b <= a) { toast('Break end must be after start: ' + part.trim(), true); return; }
         p.breaks.push({ start: a, end: b, label: m[5].trim() });
       }
+      const sa = $('#sActive'); if (sa) p.active = sa.checked;
       p.hours = $$('.hours-row').map((r) => ({ dow: Number(r.dataset.dow), is_open: $('.hOpen', r).checked, open: $('.hFrom', r).value, close: $('.hTo', r).value }));
       if (iv !== s.interval_min && !confirm('Change appointment length from ' + s.interval_min + ' to ' + iv + ' minutes? New bookings use the new length right away.')) return;
       busy(true, 'Saving…');
       try {
         const r = await trpc('appt_admin_save_settings', { p });
         if (!r.ok) { toast(r.message, true); return; }
-        toast('Settings saved.'); S.cfg = await rpc('appt_public_config'); vSettings();
+        toast('Settings saved.'); S.cfg = await rpc('appt_public_config', { p_site: S.cfg && S.cfg.site_id || 1 }); vSettings();
       } catch (er) { if (er.message !== 'signed_out') toast(er.message, true); } finally { busy(false); }
     };
     const ua = $('#uAdd');
@@ -1717,8 +1815,12 @@
       app().innerHTML = '<div class="note bad">' + esc(e.message) + '</div><div class="btn-row" style="margin-top:12px"><button class="btn btn-red" onclick="location.reload()">Try again</button></div>';
       return;
     }
-    $('#footAddr').textContent = S.cfg.site_address;
     const q = new URLSearchParams(location.search);
+    const want = q.get('site') ? (S.cfg.sites || []).find((x) => x.code === q.get('site').toLowerCase() || String(x.id) === q.get('site')) : null;
+    if (want) LS.set('site', want.id);
+    const mySite = LS.get('site', null);
+    if (mySite && (S.cfg.sites || []).some((x) => x.id === mySite) && mySite !== S.cfg.site_id) { try { await useSite(mySite); } catch (e) { /* stay on default */ } }
+    $('#footAddr').textContent = S.cfg.site_address;
     if (q.get('c') && q.get('k')) return openManage(q.get('c'), q.get('k'));
     if (q.get('c')) { const m = LS.get('mine', []).find((x) => x.c === q.get('c').toUpperCase()); if (m) return openManage(m.c, m.k); }
     const v = q.get('view');
