@@ -52,7 +52,7 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 
 ## Board on phones (v2.1.0)
 - **Both / Inbound / Outbound tabs** above the board (the Inbound and Outbound tiles do the same). One direction shows a single wide lane with bigger cards and bigger Check in buttons. Each phone/PC remembers its last tab, so the inbound crew's phone stays on Inbound. Tapping a tab jumps to the current time.
-- **Done loads** turn the whole card green with a check mark. In the single-lane view they also shrink so the loads still to work stay on screen.
+- **Card colors by stage:** Booked = white · Checked in = yellow · At door = purple · Done = green with a check mark · Late (30+ min past, not checked in) = red outline. A legend sits under the tabs. In the single-lane view they also shrink so the loads still to work stay on screen.
 - **Doors now** panel: every dock door from Settings, showing the load **At door** (appt time, PO/SO/BOL, trailer #, carrier). Tap a door to open the load. Empty doors show OPEN. A door still holding a load from an earlier day turns amber, as a reminder to mark it Done. The panel collapses with a tap, and in the single-direction view it shows only that direction's doors.
 
 ## Locations (v2.2.0 — groundwork for a second ArcBest building)

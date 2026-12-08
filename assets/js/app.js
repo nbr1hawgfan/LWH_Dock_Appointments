@@ -688,7 +688,7 @@
       '<input class="input" type="date" id="bDate" value="' + d + '" style="width:auto;padding:7px 10px">' +
       '<span style="flex:1"></span><button class="btn btn-ghost btn-sm" type="button" id="bPrint">Print dock sheet</button><button class="btn btn-ghost btn-sm" type="button" id="bCheckin">Print check-in sheets</button><button class="btn btn-ghost btn-sm" type="button" id="bWms">Email WMS list</button><label class="switch"><input type="checkbox" id="bCan" ' + (S.team.showCancelled ? 'checked' : '') + '> Show cancelled</label>' +
       (canEdit() ? '<button class="btn btn-red btn-sm" type="button" id="bBook">+ Book</button>' : '') + '</div>' +
-      '<div class="week" id="week"></div><div class="tiles" id="tiles"></div><div id="doors"></div><div class="ftabs" id="ftabs"></div><div id="lanes"><div class="skel" style="height:300px"></div></div>';
+      '<div class="week" id="week"></div><div class="tiles" id="tiles"></div><div id="doors"></div><div class="ftabs" id="ftabs"></div><div class="st-legend"><span class="lg BOOKED">Booked</span><span class="lg ARRIVED">Checked in</span><span class="lg AT_DOOR">At door</span><span class="lg DONE">Done</span><span class="lg late">Late</span></div><div id="lanes"><div class="skel" style="height:300px"></div></div>';
     const move = (n) => { S.team.date = addDays(S.team.date, n); vBoard(); };
     $('#bPrev').onclick = () => move(-1); $('#bNext').onclick = () => move(1);
     $('#bToday').onclick = () => { S.team.date = ctNow().date; vBoard(); };
