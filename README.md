@@ -54,3 +54,12 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - **Both / Inbound / Outbound tabs** above the board (the Inbound and Outbound tiles do the same). One direction shows a single wide lane with bigger cards and bigger Check in buttons. Each phone/PC remembers its last tab, so the inbound crew's phone stays on Inbound. Tapping a tab jumps to the current time.
 - **Done loads** turn the whole card green with a check mark. In the single-lane view they also shrink so the loads still to work stay on screen.
 - **Doors now** panel: every dock door from Settings, showing the load **At door** (appt time, PO/SO/BOL, trailer #, carrier). Tap a door to open the load. Empty doors show OPEN. A door still holding a load from an earlier day turns amber, as a reminder to mark it Done. The panel collapses with a tap, and in the single-direction view it shows only that direction's doors.
+
+## Locations (v2.2.0 — groundwork for a second ArcBest building)
+- Each row of `appt_settings` is now a **location** (Hwy 45 = id 1, code `hwy45`). Hours, doors, slot length, trucks per slot, daily limits, lunch, notice/cutoff rules, blocked time, team/ArcBest/WMS emails, address and map pin are all **per location**. Appointments and blocks carry `site_id`.
+- Every database call defaults to Hwy 45, so with one location nothing looks or works differently. The location picker and switcher only show once there are two.
+- **Add a location:** Settings → Locations → Add a location (all-locations admins only). It copies Hwy 45's slot rules and hours, starts with no doors and no team emails, and is **off for carriers**. Switch to it with the dropdown at the top, fill in its settings, then tick **Live for carriers**.
+- **Carriers:** once two locations are live, Home asks "Which location?" first and remembers the answer on that phone ("Change location" to switch). A direct link skips the question: `schedule.logisticswarehouse.net/?site=hwy45`.
+- **Team:** the location dropdown in the header switches the Dock Board, Calendar, Block Time, Settings, WMS email and Dock TV. Search shows every location the user can see. Settings → Team users → **Locations** limits a person to certain buildings (none checked = all).
+- Daily 3 PM / 5 AM WMS / 6 AM emails go out per location to that location's lists. Team push notices get " · <location>" added once there are two live locations.
+- Still shared across locations: ArcBest shipment uploads (matched by PO/BOL), photo archive settings, the GAS mailer key and the shared Google Calendar.
