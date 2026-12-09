@@ -1,0 +1,7 @@
+{
+  "SupabaseUrl": "https://tjivcqxnkftujceumdtx.supabase.co",
+  "SupabaseKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E",
+  "ExportKey": "PASTE-EXPORT-KEY-HERE",
+  "SqlServer": "APP02",
+  "Database": "TLand"
+}
