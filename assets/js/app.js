@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.2.1';
+  const VERSION = '2.2.2';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -397,7 +397,9 @@
       '<form id="fDet" class="card" novalidate><div class="card-body">' +
       '<div class="field"><label>Trailer type <span class="req-star">*</span></label><div class="chips" id="trl">' + TRAILERS.map((t) => '<button type="button" class="chip' + (f.trailer_type === t ? ' on' : '') + '" data-t="' + esc(t) + '">' + esc(t) + '</button>').join('') + '</div></div>' +
       '<div class="form-grid">' +
-      fld('ref_no', 'PO / BOL number', f.ref_no, true, 'class="input big" autocapitalize="characters" autocomplete="off" placeholder="PO or BOL #"', 'full') +
+      (b.dir === 'OUT'
+        ? fld('ref_no', 'ArcBest order # (one per truck)', f.ref_no, true, 'class="input big" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="801329932"', 'full')
+        : fld('ref_no', 'PO / BOL number', f.ref_no, true, 'class="input big" autocapitalize="characters" autocomplete="off" placeholder="PO or BOL #"', 'full')) +
       fld('carrier_name', 'Carrier name', f.carrier_name, true, 'class="input" autocomplete="organization"') +
       fld('scac', 'SCAC or MC #', f.scac, false, 'class="input" autocapitalize="characters" autocomplete="off"') +
       fld('contact_name', 'Your name', f.contact_name, true, 'class="input" autocomplete="name"') +
@@ -413,6 +415,7 @@
     const ph = $('[name=phone]'); ph.addEventListener('input', () => { ph.value = fmtPhone(ph.value); });
     ['ref_no', 'scac', 'trailer_no'].forEach((n) => { const i = $('[name=' + n + ']'); i.addEventListener('input', () => { const p0 = i.selectionStart; i.value = i.value.toUpperCase(); i.setSelectionRange(p0, p0); }); });
     $('#fDet').onsubmit = (e) => { e.preventDefault(); submitBooking(); };
+    if (b.dir === 'OUT') { const ri = $('[name=ref_no]'); ri.value = ri.value.replace(/\D/g, '').slice(0, 9); ri.addEventListener('input', () => { ri.value = ri.value.replace(/\D/g, '').slice(0, 9); }); }
     if (!f.ref_no) setTimeout(() => $('[name=ref_no]').focus(), 50);
   }
   function fld(name, label, val, req, attrs, cls) {
@@ -429,7 +432,8 @@
     const b = S.book, f = readForm(), err = $('#detErr');
     const miss = [];
     if (!f.trailer_type) miss.push('trailer type');
-    if (!f.ref_no) miss.push('PO / BOL');
+    if (b.dir === 'OUT' && f.ref_no) { f.ref_no = f.ref_no.replace(/\D/g, ''); if (!/^8\d{8}$/.test(f.ref_no)) { err.innerHTML = '<div class="note bad" style="margin-bottom:12px">ArcBest order # must be 9 digits starting with 8, like 801329932.</div>'; err.scrollIntoView({ block: 'center' }); return; } }
+    if (!f.ref_no) miss.push(b.dir === 'OUT' ? 'ArcBest order #' : 'PO / BOL');
     if (!f.carrier_name) miss.push('carrier name');
     if (!f.contact_name) miss.push('your name');
     if (f.phone.replace(/\D/g, '').length < 10) miss.push('phone');

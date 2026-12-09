@@ -69,3 +69,6 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 
 ## Automatic no-show (Dec 2026)
 Two hours after a location's dock closes, any load still **Booked** (never checked in) **with no photos** is marked **No-show**, with a team note "Auto no-show: not checked in by ..." and a history entry by *Auto*. No emails go out. Starts with appointments on Dec 9, 2026; older loads are left as they are. If a load was actually worked, open it and set the right status. Change the wait with `update appt_settings set auto_noshow_hours = 3 where id = 1;` (0 = off).
+
+## Outbound order numbers (v2.2.2)
+On outbound bookings the reference is the **ArcBest order #**: 9 digits starting with 8 (801… now, 802… later). The carrier page labels it "ArcBest order # (one per truck)", keeps digits only and checks the format. **One order = one truck:** a number can't be booked again while a booking with it is open or done (cancelled / no-show frees it). The team Book screen enforces the same rules; tick **Override** to book anyway. Inbound PO/BOL is unchanged. In TLand, `ApptAppointments.RefNo` on `Direction = 'OUT'` is the order number.

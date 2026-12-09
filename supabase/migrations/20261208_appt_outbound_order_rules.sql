@@ -1,0 +1,8 @@
+-- Applied 2026-12-08 (Supabase migration "appt_outbound_order_rules").
+-- Outbound ref_no = ArcBest order #: 9 digits starting with 8 (801..., later 802...). One order = one truck.
+-- appt_order_no(text)            digits only
+-- appt_order_problem(ref, excl)  'bad_order' | 'dup_order:<conf>' | null  (dup = same # on an OUT booking that is BOOKED/ARRIVED/AT_DOOR/DONE)
+-- appt_order_msg(prob, ref)      carrier/team-facing message
+-- Enforced in appt_book (always), appt_admin_book and appt_admin_update (team Override / p_force bypasses).
+-- Existing OUT refs with extra characters were cleaned to digits (history: edited by 'Auto').
+-- Function bodies live in the database (pg_get_functiondef); this file records the change.
