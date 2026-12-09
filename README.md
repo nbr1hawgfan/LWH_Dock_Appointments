@@ -63,3 +63,6 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - **Team:** the location dropdown in the header switches the Dock Board, Calendar, Block Time, Settings, WMS email and Dock TV. Search shows every location the user can see. Settings → Team users → **Locations** limits a person to certain buildings (none checked = all).
 - Daily 3 PM / 5 AM WMS / 6 AM emails go out per location to that location's lists. Team push notices get " · <location>" added once there are two live locations.
 - Still shared across locations: ArcBest shipment uploads (matched by PO/BOL), photo archive settings, the GAS mailer key and the shared Google Calendar.
+
+## TLand sync (v2.2.1+)
+`tland-sync/` copies loads, the event timeline, ArcBest shipment lines and locations into TLand on APP02 every 15 minutes (standalone PowerShell + scheduled task, same pattern as the PTO / Customer Footage syncs). Setup steps are in `tland-sync/README.md`. Supabase side: `appt_export()` (read-only, export-key protected).
