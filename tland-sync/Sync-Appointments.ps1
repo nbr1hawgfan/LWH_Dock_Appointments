@@ -22,6 +22,25 @@ function Write-Log([string]$msg) {
     Write-Host $line
 }
 
+# Tells Supabase how the run went. If no good run is reported for an hour, Supabase emails an alert
+# (and one more when it recovers). Best effort: a failure here never stops the sync.
+function Send-Report([bool]$ok, [string]$msg) {
+    try {
+        if (-not $script:cfg) { return }
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Add-Type -AssemblyName System.Web.Extensions
+        $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+        $wc = New-Object System.Net.WebClient
+        $wc.Encoding = [System.Text.Encoding]::UTF8
+        $wc.Headers.Add('apikey', $script:cfg.SupabaseKey)
+        $wc.Headers.Add('Authorization', 'Bearer ' + $script:cfg.SupabaseKey)
+        $wc.Headers.Add('Content-Type', 'application/json')
+        $body = $ser.Serialize(@{ p_key = $script:cfg.ExportKey; p_ok = $ok; p_msg = $msg })
+        [void]$wc.UploadString(($script:cfg.SupabaseUrl.TrimEnd('/') + '/rest/v1/rpc/appt_export_report'), 'POST', $body)
+    } catch { Write-Log ('(could not report status to Supabase: ' + $_.Exception.Message + ')') }
+}
+
+$cfg = $null
 try {
     # ---------- settings ----------
     $cfgPath = Join-Path $here 'config.json'
@@ -154,7 +173,9 @@ try {
     $newAfter = if ($hist.Count) { [int64]($hist[$hist.Count - 1]['id']) } else { $histAfter }
     (@{ Since = $serverNow; HistAfter = $newAfter; LastRun = (Get-Date).ToString('s') } | ConvertTo-Json) | Set-Content -Path $statePath -Encoding UTF8
 
-    Write-Log ('OK  loads changed {0}, new events {1}, shipment lines {2}, locations {3}.  {4}' -f $tAppt.Rows.Count, $tHist.Rows.Count, $tShip.Rows.Count, $tSites.Rows.Count, $totals)
+    $okMsg = 'loads changed {0}, new events {1}, shipment lines {2}, locations {3}.  {4}' -f $tAppt.Rows.Count, $tHist.Rows.Count, $tShip.Rows.Count, $tSites.Rows.Count, $totals
+    Write-Log ('OK  ' + $okMsg)
+    Send-Report $true $okMsg
 
     # keep 6 months of logs
     Get-ChildItem $logDir -Filter 'ApptSync_*.log' | Where-Object { $_.LastWriteTime -lt (Get-Date).AddMonths(-6) } | Remove-Item -ErrorAction SilentlyContinue
@@ -164,5 +185,6 @@ catch {
     $msg = $_.Exception.Message
     if ($_.Exception.InnerException) { $msg += ' | ' + $_.Exception.InnerException.Message }
     Write-Log ('FAILED  ' + $msg)
+    Send-Report $false $msg
     exit 1
 }

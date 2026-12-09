@@ -66,3 +66,6 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 
 ## TLand sync (v2.2.1+)
 `tland-sync/` copies loads, the event timeline, ArcBest shipment lines and locations into TLand on APP02 every 15 minutes (standalone PowerShell + scheduled task, same pattern as the PTO / Customer Footage syncs). Setup steps are in `tland-sync/README.md`. Supabase side: `appt_export()` (read-only, export-key protected).
+
+## Automatic no-show (Dec 2026)
+Two hours after a location's dock closes, any load still **Booked** (never checked in) **with no photos** is marked **No-show**, with a team note "Auto no-show: not checked in by ..." and a history entry by *Auto*. No emails go out. Starts with appointments on Dec 9, 2026; older loads are left as they are. If a load was actually worked, open it and set the right status. Change the wait with `update appt_settings set auto_noshow_hours = 3 where id = 1;` (0 = off).

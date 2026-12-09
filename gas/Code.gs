@@ -353,6 +353,17 @@ function build_(kind, p) {
         text: 'Dock schedule ' + p.pretty_date + '\n\n' + items.map(function (a) { return fmtT_(a.local_time) + '  ' + a.direction + '  ' + carrierLong_(a) + '  ' + a.ref_no; }).join('\n') };
   }
   if (kind === 'wms') return wmsEmail_(p);
+  if (kind === 'alert') {   // TLand sync watch (APP02 -> TLand)
+    if (p.recovered) return { subject: '[Dock] TLand sync is running again',
+      html: shell_('TLand sync is running again', GREEN, '<p style="margin:0 0 10px;">The dock appointment sync to TLand on APP02 completed successfully. It had stopped after ' + esc_(p.down_since || '') + '.</p>' +
+        (p.msg ? '<p style="font-size:14px;color:#4A4A4A;margin:0;">' + esc_(p.msg) + '</p>' : '')),
+      text: 'TLand sync is running again. It had stopped after ' + (p.down_since || '') + '.' };
+    return { subject: '[Dock] TLand sync has not run since ' + (p.last_ok || '?'),
+      html: shell_('TLand sync has stopped', RED, '<p style="margin:0 0 10px;">The dock appointment sync to TLand on APP02 has not finished a run in over ' + esc_(String(p.minutes || 60)) + ' minutes.</p>' +
+        rows_([['Last good run', p.last_ok], ['Last failed run', p.last_fail], ['Last error', p.msg]]) +
+        '<p style="font-size:14px;color:#4A4A4A;margin:12px 0 0;">Check on APP02: Task Scheduler &rarr; <b>LWH Appt Sync to TLand</b>, and the newest line in C:\\Scripts\\ApptSync-TLand\\logs. You will get one more email when it runs again.</p>'),
+      text: 'TLand sync has not finished a run since ' + (p.last_ok || '?') + '. Last error: ' + (p.msg || 'none') + '. Check Task Scheduler (LWH Appt Sync to TLand) and C:\\Scripts\\ApptSync-TLand\\logs on APP02.' };
+  }
   throw new Error('Unknown email kind: ' + kind);
 }
 

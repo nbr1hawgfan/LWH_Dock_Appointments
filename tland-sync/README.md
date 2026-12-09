@@ -30,6 +30,13 @@ Times are Central (Fort Smith) local. Carrier contact details and driver names/p
 - Each run asks for changes since the last run, minus 10 minutes, so nothing slips between runs.
 - If the export key ever needs changing: in Supabase run `update appt_settings set export_key = encode(extensions.gen_random_bytes(24),'hex') where id = 1;` then paste the new key into `config.json`.
 
+## Alert if the sync stops
+Each run tells Supabase whether it worked. If there is no good run for **60 minutes**, an email goes to
+tjennings@logistics-warehouse.com ("TLand sync has not run since ..."), once, plus one more when it is running again.
+Change the address or the wait in the Supabase SQL editor:
+`update appt_settings set tland_alert_to = 'you@x.com,other@y.com', tland_alert_minutes = 60 where id = 1;`
+The alert email is sent by the dock app's Apps Script mailer (needs the Dec 8 `gas/Code.gs`).
+
 ## Quick check
 ```sql
 SELECT ApptDate, DirectionName, COUNT(*) Loads,
