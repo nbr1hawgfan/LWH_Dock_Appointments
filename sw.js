@@ -1,6 +1,6 @@
 /* LWH Dock Appointments service worker: app-shell cache + push notifications. */
-const CACHE = 'lwh-appt-v2.2.2';
-const SHELL = ['./', 'index.html', 'assets/css/theme.css?v=2.2.2', 'assets/css/app.css?v=2.2.2', 'assets/js/app.js?v=2.2.2',
+const CACHE = 'lwh-appt-v2.2.3';
+const SHELL = ['./', 'index.html', 'assets/css/theme.css?v=2.2.3', 'assets/css/app.css?v=2.2.3', 'assets/js/app.js?v=2.2.3',
   'assets/img/logo.png', 'assets/img/entrance.jpg?v=3', 'assets/icons/appt-192.png', 'assets/icons/appt-favicon.png', 'manifest.webmanifest',
   'assets/fonts/oswald-latin-500-normal.woff2', 'assets/fonts/oswald-latin-600-normal.woff2', 'assets/fonts/oswald-latin-700-normal.woff2',
   'assets/fonts/inter-latin-400-normal.woff2', 'assets/fonts/inter-latin-600-normal.woff2', 'assets/fonts/inter-latin-700-normal.woff2'];
