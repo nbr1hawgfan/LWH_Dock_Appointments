@@ -77,7 +77,7 @@ try {
     function New-Table([string]$name, [array]$cols) {
         $t = New-Object System.Data.DataTable $name
         foreach ($c in $cols) { [void]$t.Columns.Add($c[0], [type]$c[1]) }
-        return $t
+        return ,$t   # the comma stops PowerShell from unrolling an empty table into $null
     }
     function V($v, [string]$kind) {
         if ($null -eq $v -or ($v -is [string] -and $v -eq '')) { return [DBNull]::Value }
@@ -163,6 +163,7 @@ try {
 catch {
     $msg = $_.Exception.Message
     if ($_.Exception.InnerException) { $msg += ' | ' + $_.Exception.InnerException.Message }
+    if ($_.InvocationInfo -and $_.InvocationInfo.ScriptLineNumber) { $msg += '  (line ' + $_.InvocationInfo.ScriptLineNumber + ')' }
     Write-Log ('FAILED  ' + $msg)
     exit 1
 }
