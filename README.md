@@ -55,6 +55,11 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - **Card colors by stage:** Booked = white · Checked in = yellow · At door = purple · Done = green with a check mark · Late (30+ min past, not checked in) = red outline. A legend sits under the tabs. In the single-lane view they also shrink so the loads still to work stay on screen.
 - **Doors now** panel: every dock door from Settings, showing the load **At door** (appt time, PO/SO/BOL, trailer #, carrier). Tap a door to open the load. Empty doors show OPEN. A door still holding a load from an earlier day turns amber, as a reminder to mark it Done. The panel collapses with a tap, and in the single-direction view it shows only that direction's doors.
 
+## Wide screens (v2.3.0)
+On a PC monitor (1280px and wider) the team screens use the full width, and the Dock Board puts the week, counts and
+doors in a left column that stays in view while the inbound / outbound schedule fills the rest. Phones and anything
+narrower than 1280px get exactly the layout they had before (checked pixel for pixel on iPhone and Android sizes).
+
 ## Locations (v2.2.0 — groundwork for a second ArcBest building)
 - Each row of `appt_settings` is now a **location** (Hwy 45 = id 1, code `hwy45`). Hours, doors, slot length, trucks per slot, daily limits, lunch, notice/cutoff rules, blocked time, team/ArcBest/WMS emails, address and map pin are all **per location**. Appointments and blocks carry `site_id`.
 - Every database call defaults to Hwy 45, so with one location nothing looks or works differently. The location picker and switcher only show once there are two.

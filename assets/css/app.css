@@ -473,3 +473,21 @@ button.tile.focus-on { outline: 3px solid var(--teal); outline-offset: -3px; }
 .st-legend .AT_DOOR::before { background: #e9e0f7; border-color: #c4b2e6; border-left-color: #5A2D91; }
 .st-legend .DONE::before { background: #cdeccf; border-color: #7cc48f; border-left-color: #2f8f4e; }
 .st-legend .late::before { background: #fff5f5; border: 2px solid #c62828; }
+
+/* ---------- v2.3.0 — wide screens (LWH team screens on a PC monitor) ----------
+   Only at 1280px and wider, so the phones on the floor (iPhone + Motorola) keep exactly the layout they have today.
+   Pages use the full width; the Dock Board puts the week, counts and doors in a left column that stays in view
+   while the schedule (inbound | outbound) fills the rest, so the day is on screen without scrolling past the doors. */
+@media (min-width: 1280px) {
+  body.team-wide main.wrap { max-width: none; padding: 18px 24px 40px; }
+  body.view-board main.wrap { display: grid; grid-template-columns: minmax(470px, 31%) minmax(0, 1fr); column-gap: 20px; align-items: start; }
+  body.view-board main.wrap > :not(.bd-side):not(.bd-main) { grid-column: 1 / -1; }
+  body.view-board .bd-side { grid-column: 1; position: sticky; top: 62px; max-height: calc(100vh - 70px); overflow-y: auto; }
+  body.view-board .bd-main { grid-column: 2; min-width: 0; }
+  body.view-board .week { margin-bottom: 12px; }
+  body.view-board .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+  body.view-board .tiles .tile { padding: 12px 14px; }
+  body.view-board .doors .dr-wrap { grid-template-columns: 1fr; }
+  body.view-board .lanes .cell { min-height: 46px; padding: 5px; }
+  body.view-board .bk { padding: 6px 10px; }
+}
