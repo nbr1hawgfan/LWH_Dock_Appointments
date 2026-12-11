@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.3.0';
+  const VERSION = '2.3.1';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -1453,15 +1453,15 @@
       const list = live.filter((a) => a.direction === dir), isIn = dir === 'IN';
       const blanks = Math.max(3, (Math.ceil((list.length + 3) / PER_PAGE) * PER_PAGE) - list.length);
       const rows = list.map((a) =>
-        '<tr><td><b class="po">' + esc(a.ref_no) + '</b><div class="m">' + esc(a.carrier_name) + '</div><div class="m">' + esc(a.trailer_type) + ' · ' + esc(a.conf_no) + '</div></td><td class="b c">' + fmtT(a.local_time) + '</td>' +
+        '<tr><td><b class="po' + (String(a.ref_no || '').length > 22 ? ' long' : '') + '">' + esc(a.ref_no) + '</b><div class="m">' + esc(a.carrier_name) + '</div><div class="m">' + esc(a.trailer_type) + ' · ' + esc(a.conf_no) + '</div></td><td class="b c">' + fmtT(a.local_time) + '</td>' +
         '<td class="drv">' + v(a.actual_carrier) + '</td><td class="drv">' + v(a.driver_phone) + '</td><td class="drv">' + v(a.trailer_no) + '</td><td class="c door">' + v(a.door) + '</td></tr>').join('') +
         Array.from({ length: blanks }, (_, i) => '<tr class="walk"><td class="m">' + (i === 0 ? 'No appointment — write PO / SO here' : '') + '</td><td></td><td class="drv"></td><td class="drv"></td><td class="drv"></td><td class="door"></td></tr>').join('');
-      return '<section class="pg ' + dir + '"><table><colgroup><col style="width:21%"><col style="width:10%"><col style="width:26%"><col style="width:16%"><col style="width:15%"><col style="width:12%"></colgroup>' +
+      return '<section class="pg ' + dir + '"><table><colgroup><col style="width:30%"><col style="width:9%"><col style="width:24%"><col style="width:15%"><col style="width:13%"><col style="width:9%"></colgroup>' +
         '<thead><tr><td colspan="6" class="ban"><div class="ban-in"><div><div class="t1">Logistics Warehouse · ArcBest · 8501 State Hwy 45</div><div class="t2">' + (isIn ? 'INBOUND — Receiving' : 'OUTBOUND — Shipping') + '</div><div class="t4">Driver check-in</div></div>' +
         '<div class="r"><div class="t3">' + esc(fmtD(d, true)) + '</div><div class="m2">' + list.length + ' ' + (isIn ? 'inbound' : 'outbound') + ' appointment' + (list.length === 1 ? '' : 's') + ' · Doors 34–41 · Printed ' + printed + '</div></div></div>' +
         '<div class="how"><div class="dbox"><b>Drivers</b> — ' + (isIn ? 'delivering to us' : 'picking up from us') + '? Find your <b>PO / SO number</b> and fill in the shaded boxes: the trucking company you drive for (not the broker), your cell number and trailer number. Please print clearly.</div>' +
         '<div><b>Warehouse</b> — photo the driver\'s ID, write the dock door, then key it into the dock app (Checked in / At door).</div></div></td></tr>' +
-        '<tr><th>PO / SO / BOL</th><th>Appt</th><th class="drv">Trucking company</th><th class="drv">Driver cell #</th><th class="drv">Trailer #</th><th>Dock door</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<tr><th>PO / SO / BOL</th><th>Appt</th><th class="drv">Trucking company</th><th class="drv">Driver cell #</th><th class="drv">Trailer #</th><th class="c">Door</th></tr></thead><tbody>' + rows + '</tbody></table>' +
         '<footer><span>Dock line 479-651-0823</span><span>' + (isIn ? 'INBOUND' : 'OUTBOUND') + ' sheet · key every check-in into the dock app before end of shift</span></footer></section>';
     };
     const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Driver check-in ' + d + '</title><style>' +
@@ -1475,7 +1475,7 @@
       '.how{display:flex;gap:10px;font-size:10.5px}.how div{flex:1;padding:5px 8px;border:1px solid #999}.how .dbox{background:var(--sh);border-color:var(--c2)}' +
       'th{background:var(--c);color:#fff;text-align:left;padding:6px 5px;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;border:1px solid var(--c)}th.drv{background:var(--c2);border-color:var(--c2)}' +
       'tbody td{border:1px solid #888;padding:3px 5px;height:0.56in;vertical-align:middle;overflow:hidden}td.drv{background:var(--sh)}td.door{border-left:2px solid var(--c)}' +
-      '.b{font-weight:bold}.c{text-align:center}.m{color:#555;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.walk .m{white-space:normal;line-height:1.25}.sm{font-size:10px;color:#333}.po{font-size:14px}.pre{font-size:13px;font-weight:bold;color:#0D2E4A}.door .pre{font-size:18px}' +
+      '.b{font-weight:bold}.c{text-align:center}.m{color:#555;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.walk .m{white-space:normal;line-height:1.25}.sm{font-size:10px;color:#333}.po{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.po.long{font-size:12px}.pre{font-size:13px;font-weight:bold;color:#0D2E4A}.door .pre{font-size:18px}' +
       'footer{margin-top:6px;font-size:10px;color:#555;display:flex;justify-content:space-between}' +
       '.bar{position:sticky;top:0;background:#0D2E4A;color:#fff;padding:10px;text-align:center;font-family:Arial;z-index:2}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
       '@media print{.bar{display:none}}@media screen{body{background:#ddd}.pg{background:#fff;width:8.5in;min-height:11in;margin:14px auto;padding:0.35in;box-shadow:0 2px 8px rgba(0,0,0,.2)}}' +
