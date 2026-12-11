@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.7.1';
+  const VERSION = '2.7.2';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -1419,10 +1419,66 @@
     S.team.cal = Object.assign(S.team.cal || {}, { appointments: r.appointments, settings: r.settings, blocks: r.blocks });
     apptModal(id);
   }
+  // v2.7.2 — ArcBest's open-orders list ("Orders Submitted Rolling") dropped here goes to the shared open-orders list
+  // (same one the CFMoto inventory app uses). Same column rules as that app's upload.
+  async function parseOrdersFile(file) {
+    await loadXlsx();
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const n = (h) => String(h ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const COLS = { arcbestref: 'arcbest_ref', loadid: 'load_id', orderno: 'order_no', ordernumber: 'order_no', customer: 'dealer', address: 'address', city: 'city', state: 'state',
+      zipcode: 'zip', zip: 'zip', phone: 'phone', email: 'email', abfcomments: 'comments', comments: 'comments', productshortcode: 'item_number', item: 'item_number', qty: 'qty', quantity: 'qty',
+      unitdesc: 'unit_desc', unitdescription: 'unit_desc', shippingzip: 'ship_zip', shipzip: 'ship_zip' };
+    const clean = (v) => String(v ?? '').replace(/_x000D_/gi, '').replace(/\r/g, '').trim();
+    for (const name of wb.SheetNames) {
+      const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' });
+      const hi = aoa.slice(0, 15).findIndex((row) => row.some((c) => n(c) === 'arcbestref') && row.some((c) => n(c) === 'productshortcode'));
+      if (hi < 0) continue;
+      const map = aoa[hi].map((h) => COLS[n(h)] || (/deliver/.test(n(h)) ? 'delivery_no' : null));
+      const rows = [], bad = [];
+      aoa.slice(hi + 1).forEach((row, i) => {
+        const o = {};
+        map.forEach((k, j) => { if (k && !(k in o)) o[k] = clean(row[j]); });
+        if (!o.arcbest_ref && !o.item_number) return;
+        const q = Number(o.qty);
+        if (!o.arcbest_ref || !o.item_number || !(q > 0)) { bad.push(hi + i + 2); return; }
+        o.arcbest_ref = o.arcbest_ref.replace(/\.0+$/, '').toUpperCase(); o.item_number = o.item_number.toUpperCase(); o.load_id = (o.load_id || '').toUpperCase(); o.qty = String(q);
+        if (o.delivery_no) o.delivery_no = o.delivery_no.replace(/\.0+$/, '').toUpperCase();
+        if (o.unit_desc) o.unit_desc = o.unit_desc.replace(/\s+/g, ' ');
+        if (o.comments === '0') o.comments = '';
+        rows.push(o);
+      });
+      return { sheet: name, rows, bad };
+    }
+    return null;
+  }
+  function uploadOrdersFile(file, p) {
+    const units = p.rows.reduce((t, r) => t + Number(r.qty), 0), loads = new Set(p.rows.map((r) => r.arcbest_ref)).size;
+    const m = modal('Open-orders list: ' + file.name, '<p>This is ArcBest\'s <b>open-orders list</b>: <b>' + p.rows.length + '</b> order lines, <b>' + units + '</b> units on <b>' + loads + '</b> loads.' +
+      (p.bad.length ? ' ' + p.bad.length + ' row' + (p.bad.length === 1 ? '' : 's') + ' missing a ref, item or qty will be skipped.' : '') + '</p>' +
+      '<p class="hint" style="margin-top:8px">It updates the same list as the CFMoto Inventory app (Open Orders), which the outbound 801 checks, board, load window and load summary use.</p>' +
+      '<label class="switch" style="margin-top:12px"><input type="radio" name="omode" value="replace" checked> <b>Replace</b> the list with this file (the full rolling list)</label>' +
+      '<label class="switch" style="margin-top:6px"><input type="radio" name="omode" value="add"> <b>Add</b> to the current list (a file with only new orders)</label>',
+      '<button class="btn btn-ghost" type="button" id="uoX">Cancel</button><button class="btn btn-red" type="button" id="uoGo">Upload open orders</button>');
+    $('#uoX', m.el).onclick = m.close;
+    $('#uoGo', m.el).onclick = async () => {
+      const mode = ($('input[name=omode]:checked', m.el) || {}).value || 'replace';
+      busy(true, 'Uploading open orders…');
+      try {
+        const r = await trpc('appt_admin_orders_upload', { p_file: file.name, p_mode: mode, p_rows: p.rows });
+        if (!r.ok) { toast(r.message, true); return; }
+        m.close();
+        toast('Open-orders list updated: ' + r.lines + ' lines, ' + r.units + ' units (' + r.added + ' new' + (r.removed ? ', ' + r.removed + ' removed' : '') + ').');
+      } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }
+    };
+  }
   async function uploadShipFile(file) {
     busy(true, 'Reading ' + file.name + '…');
     let rows;
-    try { rows = await parseShipFile(file); } catch (e) { toast(e.message, true); return; } finally { busy(false); }
+    try {
+      const op = await parseOrdersFile(file);
+      if (op) { busy(false); if (!op.rows.length) { toast('No order lines were found in that file.', true); return; } uploadOrdersFile(file, op); return; }
+      rows = await parseShipFile(file);
+    } catch (e) { toast(e.message, true); return; } finally { busy(false); }
     if (!rows.length) { toast('No shipment lines found in that file.', true); return; }
     const dates = rows.map((r) => r.ship_date).filter(Boolean).sort();
     const m = modal('Upload ' + file.name, '<p><b>' + rows.length + '</b> line' + (rows.length === 1 ? '' : 's') + (dates.length ? ' · ' + esc(fmtD(dates[0])) + (dates[dates.length - 1] !== dates[0] ? ' – ' + esc(fmtD(dates[dates.length - 1])) : '') : '') +
