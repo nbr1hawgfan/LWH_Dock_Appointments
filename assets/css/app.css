@@ -474,6 +474,18 @@ button.tile.focus-on { outline: 3px solid var(--teal); outline-offset: -3px; }
 .st-legend .DONE::before { background: #cdeccf; border-color: #7cc48f; border-left-color: #2f8f4e; }
 .st-legend .late::before { background: #fff5f5; border: 2px solid #c62828; }
 
+/* ---------- v2.4.0 — outbound open-order info ---------- */
+.ord-line { font-size: 12.5px; font-weight: 700; color: var(--out); margin-top: 2px; }
+.ord-flag { font-size: 11px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; padding: 2px 7px; }
+.ord-flag.miss { background: var(--amber-tint); color: #6B3D00; border: 1px solid #E39400; }
+.ord-flag.ca { background: var(--out); color: #fff; }
+.ord-box { font-size: 14px; }
+.ord-tbl { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+.ord-tbl th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--ink-2); border-bottom: 1px solid var(--line); padding: 4px 6px 4px 0; }
+.ord-tbl td { border-bottom: 1px solid var(--line-2); padding: 5px 6px 5px 0; vertical-align: top; }
+.ord-tbl .r { text-align: right; }
+.ord-tbl tr.tot td { border-bottom: 0; color: var(--ink-2); }
+
 /* ---------- v2.3.0 — wide screens (LWH team screens on a PC monitor) ----------
    Only at 1280px and wider, so the phones on the floor (iPhone + Motorola) keep exactly the layout they have today.
    Pages use the full width; the Dock Board puts the week, counts and doors in a left column that stays in view

@@ -55,6 +55,16 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - **Card colors by stage:** Booked = white · Checked in = yellow · At door = purple · Done = green with a check mark · Late (30+ min past, not checked in) = red outline. A legend sits under the tabs. In the single-lane view they also shrink so the loads still to work stay on screen.
 - **Doors now** panel: every dock door from Settings, showing the load **At door** (appt time, PO/SO/BOL, trailer #, carrier). Tap a door to open the load. Empty doors show OPEN. A door still holding a load from an earlier day turns amber, as a reminder to mark it Done. The panel collapses with a tap, and in the single-direction view it shows only that direction's doors.
 
+## Outbound open orders + staging sheets (v2.4.0)
+- Outbound bookings are checked against ArcBest's open-orders list (the "Orders Submitted Rolling" sheet uploaded in the CFMoto inventory app).
+  As a carrier types the 801 number they see "found: 4 units going to St. Cloud, MN", a warning if it isn't on the list (they can still book,
+  since the list can lag a new order), or the existing one-truck-per-order stop. Carriers see only the unit count and city/state.
+- Board cards for outbound loads show where they're going and how many units, plus **Not on open orders** or **CA units** flags.
+  The load window and the team Book form show the dealer, ship-to address, receiving hours and the item lines.
+- **Print staging sheets** (board, for the day's open outbound loads) or **Print staging sheet** (one load's window): order #, appt, door,
+  ship-to, and one line per unit to write the serial and location and tick Pulled / Loaded. Two short loads share a page.
+- SQL: `supabase/migrations/20261210_appt_open_order_check.sql`.
+
 ## Wide screens (v2.3.0)
 On a PC monitor (1280px and wider) the team screens use the full width, and the Dock Board puts the week, counts and
 doors in a left column that stays in view while the inbound / outbound schedule fills the rest. Phones and anything

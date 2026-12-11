@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.3.1';
+  const VERSION = '2.4.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -401,7 +401,7 @@
       '<div class="field"><label>Trailer type <span class="req-star">*</span></label><div class="chips" id="trl">' + TRAILERS.map((t) => '<button type="button" class="chip' + (f.trailer_type === t ? ' on' : '') + '" data-t="' + esc(t) + '">' + esc(t) + '</button>').join('') + '</div></div>' +
       '<div class="form-grid">' +
       (b.dir === 'OUT'
-        ? fld('ref_no', 'ArcBest order # (one per truck)', f.ref_no, true, 'class="input big" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="801329932"', 'full')
+        ? fld('ref_no', 'ArcBest order # (one per truck)', f.ref_no, true, 'class="input big" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="801329932"', 'full') + '<div class="field full" id="ordChk" style="margin-top:-6px"></div>'
         : fld('ref_no', 'PO / BOL number', f.ref_no, true, 'class="input big" autocapitalize="characters" autocomplete="off" placeholder="PO or BOL #"', 'full')) +
       fld('carrier_name', 'Carrier name', f.carrier_name, true, 'class="input" autocomplete="organization"') +
       fld('scac', 'SCAC or MC #', f.scac, false, 'class="input" autocapitalize="characters" autocomplete="off"') +
@@ -418,8 +418,27 @@
     const ph = $('[name=phone]'); ph.addEventListener('input', () => { ph.value = fmtPhone(ph.value); });
     ['ref_no', 'scac', 'trailer_no'].forEach((n) => { const i = $('[name=' + n + ']'); i.addEventListener('input', () => { const p0 = i.selectionStart; i.value = i.value.toUpperCase(); i.setSelectionRange(p0, p0); }); });
     $('#fDet').onsubmit = (e) => { e.preventDefault(); submitBooking(); };
-    if (b.dir === 'OUT') { const ri = $('[name=ref_no]'); ri.value = ri.value.replace(/\D/g, '').slice(0, 9); ri.addEventListener('input', () => { ri.value = ri.value.replace(/\D/g, '').slice(0, 9); }); }
+    if (b.dir === 'OUT') { const ri = $('[name=ref_no]'); ri.value = ri.value.replace(/\D/g, '').slice(0, 9); ri.addEventListener('input', () => { ri.value = ri.value.replace(/\D/g, '').slice(0, 9); orderCheck(ri.value, $('#ordChk')); }); if (ri.value) orderCheck(ri.value, $('#ordChk')); }
     if (!f.ref_no) setTimeout(() => $('[name=ref_no]').focus(), 50);
+  }
+  // v2.4.0 — outbound order # checked against ArcBest's open-orders list as the carrier types it. Not on the list = warning only
+  // (the list can lag a new order); already booked = the same stop the server makes. Carriers see only units + city/state.
+  let ordTimer = null, ordSeq = 0;
+  function orderCheck(v, box) {
+    clearTimeout(ordTimer);
+    if (!box) return;
+    if (v.length < 9) { box.innerHTML = ''; return; }
+    const seq = ++ordSeq;
+    ordTimer = setTimeout(async () => {
+      try {
+        const r = await rpc('appt_order_check', { p_ref: v });
+        if (seq !== ordSeq) return;
+        if (!r || !r.ok || !r.valid) { box.innerHTML = ''; return; }
+        box.innerHTML = r.dup ? '<div class="note bad">' + esc(r.dup_message) + '</div>'
+          : r.found ? '<div class="note good">✓ Order ' + esc(r.ref) + ' found: <b>' + esc(r.units) + ' unit' + (Number(r.units) === 1 ? '' : 's') + '</b> going to <b>' + esc([r.city, r.state].filter(Boolean).join(', ')) + '</b>.</div>'
+          : '<div class="note warn">We don\'t see order ' + esc(r.ref) + ' on ArcBest\'s open order list yet. Please double-check the number. If it\'s right, you can still book.</div>';
+      } catch (e) { box.innerHTML = ''; }
+    }, 350);
   }
   function fld(name, label, val, req, attrs, cls) {
     return '<div class="field' + (cls ? ' ' + cls : '') + '"><label for="f_' + name + '">' + esc(label) + (req ? ' <span class="req-star">*</span>' : '') + '</label>' +
@@ -693,7 +712,7 @@
     app().innerHTML = '<div class="board-ctrl"><button class="btn btn-ghost btn-sm" type="button" id="bPrev">‹</button><div class="date-lbl" id="bLbl">' + esc(fmtD(d, true)) + '</div>' +
       '<button class="btn btn-ghost btn-sm" type="button" id="bNext">›</button><button class="btn btn-ghost btn-sm" type="button" id="bToday">Today</button>' +
       '<input class="input" type="date" id="bDate" value="' + d + '" style="width:auto;padding:7px 10px">' +
-      '<span style="flex:1"></span><button class="btn btn-ghost btn-sm" type="button" id="bPrint">Print dock sheet</button><button class="btn btn-ghost btn-sm" type="button" id="bCheckin">Print check-in sheets</button><button class="btn btn-ghost btn-sm" type="button" id="bWms">Email WMS list</button><label class="switch"><input type="checkbox" id="bCan" ' + (S.team.showCancelled ? 'checked' : '') + '> Show cancelled</label>' +
+      '<span style="flex:1"></span><button class="btn btn-ghost btn-sm" type="button" id="bPrint">Print dock sheet</button><button class="btn btn-ghost btn-sm" type="button" id="bCheckin">Print check-in sheets</button><button class="btn btn-ghost btn-sm" type="button" id="bStage">Print staging sheets</button><button class="btn btn-ghost btn-sm" type="button" id="bWms">Email WMS list</button><label class="switch"><input type="checkbox" id="bCan" ' + (S.team.showCancelled ? 'checked' : '') + '> Show cancelled</label>' +
       (canEdit() ? '<button class="btn btn-red btn-sm" type="button" id="bBook">+ Book</button>' : '') + '</div>' +
       '<div class="bd-side"><div class="week" id="week"></div><div class="tiles" id="tiles"></div><div id="doors"></div></div><div class="bd-main"><div class="ftabs" id="ftabs"></div><div class="st-legend"><span class="lg BOOKED">Booked</span><span class="lg ARRIVED">Checked in</span><span class="lg AT_DOOR">At door</span><span class="lg DONE">Done</span><span class="lg late">Late</span></div><div id="lanes"><div class="skel" style="height:300px"></div></div></div>';
     const move = (n) => { S.team.date = addDays(S.team.date, n); vBoard(); };
@@ -704,6 +723,7 @@
     const bb = $('#bBook'); if (bb) bb.onclick = () => teamBookModal({ date: S.team.date });
     $('#bWms').onclick = () => wmsModal(S.team.date);
     $('#bCheckin').onclick = () => printCheckinSheet(S.team.date, ((S.team.data && S.team.data.appointments) || []).filter((a) => a.local_date === S.team.date));
+    $('#bStage').onclick = () => printStagingSheets(S.team.date, ((S.team.data && S.team.data.appointments) || []).filter((a) => a.local_date === S.team.date && a.direction === 'OUT' && OPEN_ST.includes(a.status)));
     $('#bPrint').onclick = () => printDockSheet(S.team.date, ((S.team.data && S.team.data.appointments) || []).filter((a) => a.local_date === S.team.date));
     await refreshBoard();
     S.team.timer = setInterval(() => { if (document.visibilityState === 'visible' && !$('#modalHost').innerHTML) refreshBoard(true); }, 30000);
@@ -846,9 +866,31 @@
     const late = a.status === 'BOOKED' && d === now.date && now.min > toMin(a.local_time) + 30;
     return '<button type="button" class="bk ' + a.direction + ' ' + a.status + (late ? ' late' : '') + '" data-id="' + a.id + '">' +
       '<div class="c">' + (a.status === 'DONE' ? '<span class="done-ck">✓</span>' : '') + esc(carrierOf(a)) + '</div><div class="r">' + esc(a.ref_no) + ' · ' + esc(a.trailer_type) + (a.local_time.slice(3) !== '00' && a.local_time.slice(3) !== '30' ? ' · ' + fmtT(a.local_time) : '') + '</div>' +
-      (a.ship && a.ship.length ? '<div class="ship-line">' + esc(shipTxt(a.ship)) + '</div>' : '') +
-      '<div class="m"><span class="st st-' + (late ? 'LATE' : a.status) + '">' + (late ? 'Late' : STATUS[a.status]) + '</span>' + (a.door ? '<span class="door">Door ' + esc(a.door) + '</span>' : '') + photoBadge(a) + '</div></button>' +
+      (a.ship && a.ship.length ? '<div class="ship-line">' + esc(shipTxt(a.ship)) + '</div>' : '') + ordLine(a) +
+      '<div class="m"><span class="st st-' + (late ? 'LATE' : a.status) + '">' + (late ? 'Late' : STATUS[a.status]) + '</span>' + (a.door ? '<span class="door">Door ' + esc(a.door) + '</span>' : '') + photoBadge(a) + ordFlags(a) + '</div></button>' +
       quickBtn(a, d, now);
+  }
+  // v2.4.0 — outbound loads: where the order goes and how many units, from ArcBest's open-orders list
+  const OPEN_ST = ['BOOKED', 'ARRIVED', 'AT_DOOR'];
+  function ordLine(a) {
+    const o = a.direction === 'OUT' && a.order;
+    return o && o.found ? '<div class="ord-line">→ ' + esc([o.city, o.state].filter(Boolean).join(', ')) + ' · ' + esc(o.units) + ' unit' + (Number(o.units) === 1 ? '' : 's') + '</div>' : '';
+  }
+  function ordFlags(a) {
+    const o = a.direction === 'OUT' && a.order;
+    if (!o) return '';
+    if (!o.found) return OPEN_ST.includes(a.status) ? '<span class="ord-flag miss" title="This order # is not on ArcBest\'s open-orders list">Not on open orders</span>' : '';
+    return o.ca ? '<span class="ord-flag ca" title="California-only units on this load">CA units</span>' : '';
+  }
+  function ordDetailHtml(o) {
+    if (!o) return '';
+    if (!o.found) return '<div class="note warn">Not on ArcBest\'s open-orders list. Check the BOL, or upload the latest list in the CFMoto app.</div>';
+    return '<div class="ord-box"><div class="ord-to"><b>' + esc(o.dealer || '') + '</b><br>' + esc(o.address || '') + '<br>' + esc([o.city, o.state].filter(Boolean).join(', ')) + ' ' + esc(o.zip || '') + '</div>' +
+      (o.comments ? '<div class="hint" style="margin-top:4px">' + esc(o.comments) + '</div>' : '') +
+      (o.ca ? '<div class="note warn" style="margin-top:8px;padding:6px 10px">California-only units on this load.</div>' : '') +
+      '<table class="ord-tbl"><tr><th>Item #</th><th>Model</th><th>Ship to</th><th class="r">Qty</th></tr>' +
+      (o.lines || []).map((l) => '<tr><td>' + esc(l.item) + '</td><td>' + esc(l.model) + '</td><td>' + esc(l.ship_to) + '</td><td class="r"><b>' + esc(l.qty) + '</b></td></tr>').join('') +
+      '<tr class="tot"><td colspan="3">' + (o.load_id ? 'Load ID ' + esc(o.load_id) : '') + '</td><td class="r"><b>' + esc(o.units) + '</b></td></tr></table></div>';
   }
   // v2.0.0 — check in / assign a door straight from the board (today and earlier only), no need to open the load
   function quickBtn(a, d, now) {
@@ -904,7 +946,8 @@
       '<dl class="kv"><dt>PO / BOL</dt><dd><b>' + esc(a.ref_no) + '</b></dd><dt>Booked as</dt><dd>' + esc(a.carrier_name) + (a.scac ? ' (' + esc(a.scac) + ')' : '') + '</dd><dt>Trailer</dt><dd>' + esc(a.trailer_type) + '</dd>' +
       '<dt>Contact</dt><dd>' + esc(a.contact_name) + (a.phone ? ' · ' + telLink(a.phone) : '') + '</dd>' + (a.email ? '<dt>Email</dt><dd><a href="mailto:' + esc(a.email) + '">' + esc(a.email) + '</a></dd>' : '') +
       (a.ship && a.ship.length ? '<dt>ArcBest shipment</dt><dd>' + a.ship.map((s) => '<b>' + esc(s.origin) + '</b> · ' + esc(s.model) + ' × ' + esc(s.qty) + (s.ext_ref ? ' <span class="hint">(trailer ' + esc(s.ext_ref) + ')</span>' : '')).join('<br>') + '</dd>'
-        : '<dt>ArcBest shipment</dt><dd class="hint">No shipment info uploaded for this PO/BOL yet</dd>') +
+        : a.direction === 'OUT' ? '' : '<dt>ArcBest shipment</dt><dd class="hint">No shipment info uploaded for this PO/BOL yet</dd>') +
+      (a.direction === 'OUT' && a.order ? '<dt>Open order</dt><dd>' + ordDetailHtml(a.order) + '</dd>' : '') +
       (a.notes ? '<dt>Carrier notes</dt><dd>' + esc(a.notes) + '</dd>' : '') + (a.cancel_reason && a.status === 'CANCELLED' ? '<dt>Cancel reason</dt><dd>' + esc(a.cancel_reason) + '</dd>' : '') +
       (a.arrived_at ? '<dt>Checked in</dt><dd>' + esc(fmtStamp(a.arrived_at)) + '</dd>' : '') + (a.done_at ? '<dt>Done</dt><dd>' + esc(fmtStamp(a.done_at)) + '</dd>' : '') + '</dl>' +
       '<div class="lbl-sm" style="margin-top:14px">Driver check-in</div>' +
@@ -922,9 +965,10 @@
       (ed && a.status !== 'BOOKED' && a.status !== 'CANCELLED' ? '<button class="btn btn-ghost" data-s="BOOKED" type="button">Back to booked</button>' : '') +
       (ed && a.status !== 'CANCELLED' && a.status !== 'DONE' ? '<button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">✕ Cancel load</button>' : '') + '</div>' +
       '<div style="margin-top:16px"><button class="btn btn-ghost btn-sm" type="button" id="mHist">Show history &amp; emails</button><div id="histBox" class="hist"></div></div>',
-    '<button class="btn btn-ghost" type="button" id="mClose">Close</button><button class="btn btn-ghost" type="button" id="mEdit">Edit details</button>' +
+    '<button class="btn btn-ghost" type="button" id="mClose">Close</button>' + (a.direction === 'OUT' ? '<button class="btn btn-ghost" type="button" id="mStage">Print staging sheet</button>' : '') + '<button class="btn btn-ghost" type="button" id="mEdit">Edit details</button>' +
       (ed ? '<button class="btn btn-ghost" type="button" id="mMove">Reschedule</button>' : '') + '<button class="btn btn-black" type="button" id="mSave">Save</button>', true);
     $('#mClose', m.el).onclick = () => m.close();
+    const stg = $('#mStage', m.el); if (stg) stg.onclick = () => printStagingSheets(a.local_date, [a]);
     $('#mDph').addEventListener('input', (e) => { e.target.value = fmtPhone(e.target.value); });
     $('#mTrl').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); });
     const ph = wirePhotos(a, m, ed);
@@ -1025,6 +1069,7 @@
       '<div class="field"><label>Trailer type *</label><select class="input" id="tb_trailer_type"><option value="">—</option>' + TRAILERS.map((t) => '<option>' + esc(t) + '</option>').join('') + '</select></div></div>' +
       '<div class="row-2"><div class="field"><label>Carrier *</label><input class="input" id="tb_carrier_name"></div><div class="field"><label>SCAC / MC</label><input class="input" id="tb_scac" autocapitalize="characters"></div></div>' +
       '<div class="row-2"><div class="field"><label>Contact</label><input class="input" id="tb_contact_name"></div><div class="field"><label>Phone</label><input class="input" id="tb_phone" type="tel"></div></div>' +
+      '<div id="tbOrd" style="margin:-4px 0 12px"></div>' +
       '<div class="field"><label>Carrier email (gets the confirmation)</label><input class="input" id="tb_email" type="email" autocapitalize="off"></div>' +
       '<div class="field"><label>Team notes</label><input class="input" id="tb_team_notes"></div>' +
       '<label class="switch"><input type="checkbox" id="tbForce"> Override (allow full, blocked or short-notice times)</label>',
@@ -1033,6 +1078,19 @@
     const load = async () => { $('#tbTime').innerHTML = await slotSelect(d0, $('#tbDate').value, o.t); };
     $$('#tbDir button').forEach((b) => b.onclick = () => { d0 = b.dataset.d; $$('#tbDir button').forEach((x) => x.classList.toggle('on', x === b)); load(); });
     $('#tbDate').onchange = load; load();
+    let tbSeq = 0;
+    const tbCheck = async () => {
+      const box = $('#tbOrd'), v = $('#tb_ref_no').value.replace(/\D/g, '');
+      if (d0 !== 'OUT' || v.length !== 9) { box.innerHTML = ''; return; }
+      const seq = ++tbSeq;
+      try {
+        const r = await trpc('appt_admin_order', { p_ref: v });
+        if (seq !== tbSeq || !r.ok || !r.valid) { if (seq === tbSeq) box.innerHTML = ''; return; }
+        box.innerHTML = (r.dup ? '<div class="note bad" style="margin-bottom:8px">' + esc(r.dup_message) + '</div>' : '') + ordDetailHtml(r.order);
+      } catch (e) { box.innerHTML = ''; }
+    };
+    $('#tb_ref_no').addEventListener('input', tbCheck);
+    $$('#tbDir button').forEach((b) => b.addEventListener('click', tbCheck));
     $('#tb_phone').addEventListener('input', (e) => { e.target.value = fmtPhone(e.target.value); });
     $('#tbX', m.el).onclick = m.close;
     $('#tbGo', m.el).onclick = async () => {
@@ -1484,6 +1542,59 @@
       '<script>setTimeout(function(){window.print()},400)<\/script></body></html>';
     const w = window.open('', '_blank');
     if (!w) { toast('Allow pop-ups for this site to print the check-in sheets.', true); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  }
+
+  // v2.4.0 — outbound staging sheet, one load per page: where it goes, what units, a line per unit to write the serial
+  // and check it off as it's pulled and loaded. From the board (all of the day's open outbound loads) or a load's window.
+  function printStagingSheets(d, appts) {
+    const list = (appts || []).filter((a) => a.direction === 'OUT').sort((x, y) => x.local_time.localeCompare(y.local_time));
+    if (!list.length) { toast('No open outbound loads this day.', true); return; }
+    const printed = esc(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+    const unitsOf = (a) => (a.order && a.order.found ? (a.order.lines || []).reduce((t, l) => t + Math.max(1, Number(l.qty) || 0), 0) + (a.order.ca ? 1 : 0) : 99);   // CA warning takes a row's space
+    const page = (a) => {
+      const o = a.order || { found: false };
+      const units = [];
+      (o.lines || []).forEach((l) => { for (let i = 0; i < Math.max(1, Number(l.qty) || 0) && i < 60; i++) units.push(l); });
+      const blanks = o.found ? 2 : 10;
+      const rows = units.map((l, i) => '<tr><td class="c n">' + (i + 1) + '</td><td class="b">' + esc(l.item) + '</td><td>' + esc(l.model) + (/california/i.test(l.ship_to) ? ' <span class="ca">CA ONLY</span>' : '') + '</td><td class="w"></td><td class="w"></td><td class="ck"></td><td class="ck"></td></tr>').join('') +
+        Array.from({ length: blanks }, (_, i) => '<tr><td class="c n">' + (units.length + i + 1) + '</td><td></td><td></td><td class="w"></td><td class="w"></td><td class="ck"></td><td class="ck"></td></tr>').join('');
+      return '<div class="ld"><table><colgroup><col style="width:5%"><col style="width:17%"><col style="width:34%"><col style="width:20%"><col style="width:10%"><col style="width:7%"><col style="width:7%"></colgroup><thead><tr><td colspan="7" class="hd">' +
+        '<div class="ban"><div><div class="t1">Logistics Warehouse · ArcBest · Outbound staging</div><div class="t2">Order ' + esc(a.ref_no) + '</div></div>' +
+        '<div class="r"><div class="t3">' + esc(fmtD(a.local_date, true)) + ' · ' + fmtT(a.local_time) + '</div><div class="m2">' + esc(carrierOf(a)) + (a.door ? ' · Door ' + esc(a.door) : '') + ' · Printed ' + printed + '</div></div></div>' +
+        (o.found
+          ? '<div class="info"><div><span class="k">Ship to</span><b>' + esc(o.dealer || '') + '</b><br>' + esc(o.address || '') + ', ' + esc([o.city, o.state].filter(Boolean).join(', ')) + ' ' + esc(o.zip || '') + (o.comments ? '<div class="sm">' + esc(o.comments) + '</div>' : '') + '</div>' +
+            '<div class="tot"><span class="k">Units</span><div class="big">' + esc(o.units) + '</div>' + (o.load_id ? '<div class="sm">Load ' + esc(o.load_id) + '</div>' : '') + '</div></div>' +
+            (o.ca ? '<div class="cabox">California-only units on this load — pull the CA units listed below.</div>' : '')
+          : '<div class="cabox">Order ' + esc(a.ref_no) + ' is not on ArcBest\'s open-orders list. Stage from the BOL and write the units below.</div>') +
+        '</td></tr><tr><th>#</th><th>Item #</th><th>Model / color</th><th>Serial # (write in)</th><th>Location</th><th>Pulled</th><th>Loaded</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<div class="sign"><div>Staged by ____________________</div><div>Loaded by ____________________</div><div>Seal # ______________</div></div></div>';
+    };
+    // two short loads (7 units or fewer) share a page, with a cut line; bigger loads get their own page
+    const pages = [];
+    for (let i = 0; i < list.length; i++) {
+      if (unitsOf(list[i]) <= 7 && list[i + 1] && unitsOf(list[i + 1]) <= 7) { pages.push('<section class="pg two">' + page(list[i]) + '<div class="cut"></div>' + page(list[i + 1]) + '</section>'); i++; }
+      else pages.push('<section class="pg">' + page(list[i]) + '</section>');
+    }
+    const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Staging sheets ' + d + '</title><style>' +
+      '@page{size:letter portrait;margin:0.35in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      '.pg{page-break-after:always;break-after:page}.pg:last-child{page-break-after:auto;break-after:auto}' +
+      'table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px}thead{display:table-header-group}tr{page-break-inside:avoid;break-inside:avoid}' +
+      'td.hd{border:0;padding:0 0 6px}.ban{display:flex;justify-content:space-between;align-items:flex-end;background:#B4530A;color:#fff;padding:8px 12px;margin-bottom:6px}' +
+      '.t1{font-size:9px;letter-spacing:1.5px;text-transform:uppercase;opacity:.9}.t2{font-size:26px;font-weight:bold;letter-spacing:1px}.r{text-align:right}.t3{font-size:16px;font-weight:bold}.m2{font-size:10px;opacity:.95}' +
+      '.info{display:flex;gap:10px;font-size:12.5px}.info>div{border:1px solid #999;padding:6px 9px}.info>div:first-child{flex:1}.info .tot{width:1.3in;text-align:center}.k{display:block;font-size:9px;text-transform:uppercase;letter-spacing:1px;color:#666}.big{font-size:30px;font-weight:bold;line-height:1}.sm{font-size:10px;color:#444;margin-top:2px}' +
+      '.cabox{margin-top:6px;border:2px solid #B4530A;background:#FDEEDD;padding:6px 9px;font-weight:bold;font-size:12.5px}' +
+      'th{background:#B4530A;color:#fff;text-align:left;padding:6px 5px;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;border:1px solid #B4530A}' +
+      'tbody td{border:1px solid #888;padding:3px 6px;height:0.42in;vertical-align:middle;overflow:hidden}td.w{background:#FDF6EE}td.ck{text-align:center}.c{text-align:center}.n{color:#666}.b{font-weight:bold}' +
+      '.ca{display:inline-block;background:#B4530A;color:#fff;font-size:9px;font-weight:bold;padding:1px 5px;margin-left:4px}' +
+      '.sign{display:flex;justify-content:space-between;margin-top:14px;font-size:12px}' +
+      '.two .ld{height:4.95in;overflow:hidden}.two tbody td{height:0.34in}.two .sign{margin-top:8px}.cut{border-top:1px dashed #999;margin:0.12in 0 0.16in}' +
+      '.bar{position:sticky;top:0;background:#0D2E4A;color:#fff;padding:10px;text-align:center;font-family:Arial;z-index:2}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
+      '@media print{.bar{display:none}}@media screen{body{background:#ddd}.pg{background:#fff;width:8.5in;min-height:11in;margin:14px auto;padding:0.35in;box-shadow:0 2px 8px rgba(0,0,0,.2)}}' +
+      '</style></head><body><div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()">Close</button></div>' +
+      pages.join('') + '<script>setTimeout(function(){window.print()},400)<\/script></body></html>';
+    const w = window.open('', '_blank');
+    if (!w) { toast('Allow pop-ups for this site to print the staging sheets.', true); return; }
     w.document.open(); w.document.write(html); w.document.close();
   }
 
