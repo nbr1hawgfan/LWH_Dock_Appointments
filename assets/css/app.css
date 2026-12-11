@@ -509,6 +509,36 @@ button.tile.focus-on { outline: 3px solid var(--teal); outline-offset: -3px; }
   .b-n { grid-area: n; } .b-ref { grid-area: ref; } .b-time { grid-area: time; } .b-trl { grid-area: trl; } .b-car { grid-area: car; } .b-x { grid-area: x; align-self: stretch; height: auto; } .b-chk { grid-area: chk; }
 }
 
+/* ---------- v2.8.0 — inbound / outbound booking screens look different ---------- */
+body[data-dir="IN"]  { background: #EEF7F4; }
+body[data-dir="OUT"] { background: #FFF6E8; }
+body[data-dir] main.wrap::before { display: block; color: #fff; font-family: var(--head); font-size: 21px; letter-spacing: 1.2px; text-transform: uppercase; padding: 11px 16px; margin: 0 0 16px; }
+body[data-dir="IN"]  main.wrap::before { content: "\2193  Inbound \00B7  delivering to us"; background: var(--in); border-left: 10px solid #0F5A4A; }
+body[data-dir="OUT"] main.wrap::before { content: "\2191  Outbound \00B7  picking up from us"; background: var(--out); border-left: 10px solid #6E3E00; }
+body[data-dir="IN"]  main.wrap .card { border-top: 4px solid var(--in); }
+body[data-dir="OUT"] main.wrap .card { border-top: 4px solid var(--out); }
+body[data-dir="IN"]  main.wrap .btn-red { background: var(--in); }
+body[data-dir="OUT"] main.wrap .btn-red { background: var(--out); }
+body[data-dir="IN"]  main.wrap .btn-red:hover { background: #0F5A4A; }
+body[data-dir="OUT"] main.wrap .btn-red:hover { background: #6E3E00; }
+body[data-dir="IN"]  #bDir button.on, [data-dir="IN"]  #tbDir button.on { background: var(--in); border-color: var(--in); color: #fff; }
+body[data-dir="OUT"] #bDir button.on, [data-dir="OUT"] #tbDir button.on { background: var(--out); border-color: var(--out); color: #fff; }
+.modal[data-dir="IN"]  { border-top: 8px solid var(--in); }
+.modal[data-dir="OUT"] { border-top: 8px solid var(--out); }
+.modal[data-dir="IN"]  .modal-head { background: var(--in-tint); }
+.modal[data-dir="OUT"] .modal-head { background: var(--out-tint); }
+.modal[data-dir="IN"]  .modal-head h3::after { content: " \00B7  Inbound"; color: var(--in); }
+.modal[data-dir="OUT"] .modal-head h3::after { content: " \00B7  Outbound"; color: var(--out); }
+.modal[data-dir="IN"]  .btn-red { background: var(--in); }
+.modal[data-dir="OUT"] .btn-red { background: var(--out); }
+body.tv-mode main.wrap::before { display: none; }
+body[data-dir="IN"]  .slot { border-color: var(--in); }
+body[data-dir="IN"]  .slot:hover { background: var(--in-tint); }
+body[data-dir="IN"]  .slot.on { background: var(--in); border-color: var(--in); }
+body[data-dir="OUT"] .slot { border-color: var(--out); }
+body[data-dir="OUT"] .slot:hover { background: var(--out-tint); }
+body[data-dir="OUT"] .slot.on { background: var(--out); border-color: var(--out); }
+
 /* ---------- v2.3.0 — wide screens (LWH team screens on a PC monitor) ----------
    Only at 1280px and wider, so the phones on the floor (iPhone + Motorola) keep exactly the layout they have today.
    Pages use the full width; the Dock Board puts the week, counts and doors in a left column that stays in view

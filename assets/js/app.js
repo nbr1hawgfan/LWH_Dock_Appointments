@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.7.2';
+  const VERSION = '2.8.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -213,6 +213,7 @@
     if (v === 'tvopen') { window.open(location.pathname + '?view=tv', '_blank'); return; }
     if (v === 'book' && !(opts && opts.keep)) S.book = null;
     S.view = v;
+    dirTheme('');
     // v2.3.0 — wide-screen layout for the LWH team screens (CSS only applies on screens 1280px and wider; phones unchanged)
     document.body.classList.toggle('team-wide', teamMode() && ['board', 'tbook', 'tbatch', 'calendar', 'shipments', 'search', 'blocks', 'settings'].includes(v));
     document.body.classList.toggle('view-board', teamMode() && (v === 'board' || v === 'tbook'));
@@ -324,6 +325,7 @@
   function newRow() { return { ref: '', start: '', trailer: '', carrier: '', chk: null }; }
   async function batchLoad() {
     const B = S.batch;
+    dirTheme(B.dir);
     $$('#bDir button').forEach((x) => x.classList.toggle('on', x.dataset.d === B.dir));
     try {
       const r = await rpc('appt_availability', Object.assign({ p_dir: B.dir, p_from: S.batch.team ? ctNow().date : S.cfg.today, p_days: Math.min(15, (S.cfg.max_days_ahead || 14) + 1), p_exclude_conf: null, p_site: S.batch.team ? teamSite() : (S.cfg.site_id || 1) },
@@ -508,8 +510,11 @@
     b.loadedTo = addDays(from, n - 1);
   }
 
+  // v2.8.0 — inbound and outbound booking screens look different (green vs orange, with a banner) so nobody books the wrong way
+  function dirTheme(d) { if (d === 'IN' || d === 'OUT') document.body.dataset.dir = d; else delete document.body.dataset.dir; }
   async function vBook() {
     const b = S.book;
+    dirTheme(b && b.dir);
     if (!b) { // came from nav: choose direction first
       app().innerHTML = '<div class="page-head"><div><h1>Book an appointment</h1><p>Are you delivering to us or picking up?</p></div></div>' +
         '<div class="dir-pick"><button class="dir-btn" type="button" data-d="IN"><span class="tag">Delivering to us</span><b>Inbound</b><span>Drop off / unload</span></button>' +
@@ -615,6 +620,7 @@
   }
 
   function vDetails() {
+    dirTheme(S.book && S.book.dir);
     const b = S.book;
     if (!b || !b.slot) return go('book');
     const p = LS.get('profile', {});
@@ -722,6 +728,7 @@
     const L = S.lastBooked;
     if (!L) return go('home');
     const a = L.appointment;
+    dirTheme(a.direction);
     app().innerHTML = stepsHtml(3) + '<div class="confirm"><div class="check">✓</div><h2>' + (L.resched ? 'Appointment moved' : 'You\'re booked') + '</h2>' +
       '<div class="hint">Confirmation number</div><div class="conf-no">' + esc(a.conf_no) + '</div>' +
       '<div class="when">' + DIRNAME[a.direction] + ' · ' + esc(fmtD(a.local_date, true)) + ' at ' + fmtT(a.local_time) + '</div>' +
@@ -1304,7 +1311,8 @@
     '<button class="btn btn-ghost" type="button" id="tbX">Close</button><button class="btn btn-red" type="button" id="tbGo">Book</button>', true);
     let d0 = dir;
     const load = async () => { $('#tbTime').innerHTML = await slotSelect(d0, $('#tbDate').value, o.t); };
-    $$('#tbDir button').forEach((b) => b.onclick = () => { d0 = b.dataset.d; $$('#tbDir button').forEach((x) => x.classList.toggle('on', x === b)); load(); });
+    m.el.dataset.dir = d0;
+    $$('#tbDir button').forEach((b) => b.onclick = () => { d0 = b.dataset.d; m.el.dataset.dir = d0; $$('#tbDir button').forEach((x) => x.classList.toggle('on', x === b)); load(); });
     $('#tbDate').onchange = load; load();
     let tbSeq = 0;
     const tbCheck = async () => {
