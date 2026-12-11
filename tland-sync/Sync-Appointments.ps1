@@ -96,7 +96,8 @@ try {
     function New-Table([string]$name, [array]$cols) {
         $t = New-Object System.Data.DataTable $name
         foreach ($c in $cols) { [void]$t.Columns.Add($c[0], [type]$c[1]) }
-        return $t
+        # the comma keeps PowerShell from unrolling the (empty) table into nothing on the way out
+        return ,$t
     }
     function V($v, [string]$kind) {
         if ($null -eq $v -or ($v -is [string] -and $v -eq '')) { return [DBNull]::Value }
