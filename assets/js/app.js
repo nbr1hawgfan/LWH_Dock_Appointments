@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.7.0';
+  const VERSION = '2.7.1';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -1350,6 +1350,10 @@
     const ws = wb.Sheets[wb.SheetNames[0]];
     const grid = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
     const norm = (v) => String(v || '').trim().toLowerCase().replace(/[^a-z0-9#/]+/g, ' ').trim();
+    // v2.7.1 — ArcBest's open-orders list ("Orders Submitted Rolling") belongs in the CFMoto inventory app, not here
+    if (grid.slice(0, 15).some((r) => r.some((x) => norm(x) === 'arcbest ref') && r.some((x) => norm(x) === 'product short code'))) {
+      throw new Error('This is ArcBest\'s open-orders list (Orders Submitted Rolling). Upload it in the CFMoto Inventory app: Open Orders tab, Upload open orders. This Shipments page is for ArcBest\'s inbound shipment sheet (Date, REF, Reference, Origin, Model, Quantity).');
+    }
     const hi = grid.findIndex((r) => r.some((c) => /reference|po|bol/.test(norm(c))) && r.some((c) => /model|origin|qty|quantity/.test(norm(c))));
     if (hi < 0) throw new Error('Could not find the header row (looking for Reference, Origin, Model, Quantity).');
     const H = grid[hi].map(norm);
