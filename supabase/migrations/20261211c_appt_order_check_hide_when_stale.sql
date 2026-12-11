@@ -1,0 +1,5 @@
+-- Applied 2026-12-11 3:26 PM CT (migration "appt_order_check_hide_when_stale").
+-- When ArcBest's open-orders list (CFMoto app upload) is more than 24 hours old, an 801 that isn't on it is treated as unknown:
+--   appt_order_json -> NULL (no "Not on open orders" flag on the board / load window / Book forms)
+--   appt_order_check / appt_admin_order -> valid=false (no message) unless the order is already booked (that stop still shows).
+-- Orders that ARE on the list still show dealer / city / units. Fresh upload (< 24 h) brings the "not on list" warning back.
