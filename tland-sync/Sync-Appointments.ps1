@@ -184,6 +184,8 @@ try {
 catch {
     $msg = $_.Exception.Message
     if ($_.Exception.InnerException) { $msg += ' | ' + $_.Exception.InnerException.Message }
+    # where it broke (line number + the line itself), so a failure can be fixed from the log or the Supabase status alone
+    if ($_.InvocationInfo -and $_.InvocationInfo.ScriptLineNumber) { $msg += ' [line ' + $_.InvocationInfo.ScriptLineNumber + ': ' + ($_.InvocationInfo.Line -replace '^\s+', '').Substring(0, [Math]::Min(120, ($_.InvocationInfo.Line -replace '^\s+', '').Length)) + ']' }
     Write-Log ('FAILED  ' + $msg)
     Send-Report $false $msg
     exit 1
