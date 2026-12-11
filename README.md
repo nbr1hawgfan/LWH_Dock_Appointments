@@ -55,6 +55,16 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - **Card colors by stage:** Booked = white · Checked in = yellow · At door = purple · Done = green with a check mark · Late (30+ min past, not checked in) = red outline. A legend sits under the tabs. In the single-lane view they also shrink so the loads still to work stay on screen.
 - **Doors now** panel: every dock door from Settings, showing the load **At door** (appt time, PO/SO/BOL, trailer #, carrier). Tap a door to open the load. Empty doors show OPEN. A door still holding a load from an earlier day turns amber, as a reminder to mark it Done. The panel collapses with a tap, and in the single-direction view it shows only that direction's doors.
 
+## Team batch booking + trucking company (v2.6.0)
+- **Book Several** in the team nav (admins): the same batch page on the LWH side. Carrier/broker is the only required contact field;
+  email optional (confirmations go there if entered). **Override** allows full, blocked, short-notice and past-cutoff times and a
+  repeat order #, the same as the single team Book form. Rows show the full open order (dealer, city, units, CA units).
+- **Trucking company** per load (carrier page single + batch, team single + batch) is saved as the load's trucking company
+  (actual carrier), shows on the board and prints on the driver check-in sheet, so the dock doesn't write it in.
+  Paste a list: load #, then trucking company, then trailer # (any of the extra columns can be left off).
+- Open bookings per email raised to 300 (`appt_settings.max_open_per_email`).
+- SQL: `supabase/migrations/20261211b_appt_batch_team_trucking.sql`.
+
 ## Book several loads (v2.5.0)
 - Carrier page: **Booking several loads?** (home and Book). One day and one direction at a time, all 53' dry vans. Contact info once,
   then a row per load: order # / PO, a time (only open times; a time used on one row drops off the others), trailer # if known.
@@ -63,7 +73,7 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - Up to the location's daily limit per batch (20 at Hwy 45; a building set to 30 allows 30; never more than 40).
 - Server (`appt_book_batch`) books each load through every single-booking check and reports the ones it couldn't; those stay in the
   list to fix. Each load gets its own confirmation email and change/cancel link; the team gets one push for the batch.
-- Open bookings per email: was a hard 25 (brokers were hitting it); now `appt_settings.max_open_per_email`, default 200.
+- Open bookings per email: was a hard 25 (brokers were hitting it); now `appt_settings.max_open_per_email` (300 since v2.6.0).
 - SQL: `supabase/migrations/20261211_appt_batch_booking.sql`.
 
 ## Outbound open orders + staging sheets (v2.4.0)

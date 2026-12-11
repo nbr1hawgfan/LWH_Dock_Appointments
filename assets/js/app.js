@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.5.0';
+  const VERSION = '2.6.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -181,7 +181,7 @@
   function renderChrome() {
     const nav = $('#nav');
     const items = teamMode()
-      ? [['board', 'Dock Board'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['search', 'Search'], ['blocks', 'Block Time'], ['settings', 'Settings'], ['tvopen', 'Dock TV ↗']]
+      ? [['board', 'Dock Board'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['tbatch', 'Book Several'], ['search', 'Search'], ['blocks', 'Block Time'], ['settings', 'Settings'], ['tvopen', 'Dock TV ↗']]
       : [['home', 'Home'], ['book', 'Book'], ['mine', 'My Appointments'], ['find', 'Find']];
     const links = teamMode() ? (S.team.links || LS.get('team_links', [])) : [];
     nav.innerHTML = items.map(([v, l]) => '<button type="button" data-v="' + v + '" class="' + (S.view === v || (v === 'book' && (S.view === 'details' || S.view === 'batch')) ? 'active' : '') + '">' + l + (v === 'mine' ? mineCount() : '') + '</button>').join('') +
@@ -214,7 +214,7 @@
     if (v === 'book' && !(opts && opts.keep)) S.book = null;
     S.view = v;
     // v2.3.0 — wide-screen layout for the LWH team screens (CSS only applies on screens 1280px and wider; phones unchanged)
-    document.body.classList.toggle('team-wide', teamMode() && ['board', 'tbook', 'calendar', 'shipments', 'search', 'blocks', 'settings'].includes(v));
+    document.body.classList.toggle('team-wide', teamMode() && ['board', 'tbook', 'tbatch', 'calendar', 'shipments', 'search', 'blocks', 'settings'].includes(v));
     document.body.classList.toggle('view-board', teamMode() && (v === 'board' || v === 'tbook'));
     usageScreen(v);
     clearInterval(S.team.timer); S.team.timer = null;
@@ -225,7 +225,7 @@
     history.replaceState(null, '', u.pathname + u.search);
     renderChrome();
     window.scrollTo(0, 0);
-    const R = { home: vHome, book: vBook, details: vDetails, done: vDone, mine: vMine, find: vFind, manage: vManage, login: vLogin, batch: vBatch, board: vBoard, calendar: vCalendar, shipments: vShipments, tbook: () => teamBookModal({}), search: vSearch, blocks: vBlocks, settings: vSettings, tv: vTV }[v];
+    const R = { home: vHome, book: vBook, details: vDetails, done: vDone, mine: vMine, find: vFind, manage: vManage, login: vLogin, batch: vBatch, tbatch: vBatch, board: vBoard, calendar: vCalendar, shipments: vShipments, tbook: () => teamBookModal({}), search: vSearch, blocks: vBlocks, settings: vSettings, tv: vTV }[v];
     if (v === 'tbook') { S.view = 'board'; renderChrome(); vBoard(); teamBookModal({}); return; }
     (R || vHome)();
   }
@@ -279,31 +279,37 @@
   // =====================================================================
   const BATCH_TRAILER = "53' Dry Van";
   const batchMax = () => { const c = S.cfg || {}; return Math.min(40, Number(c.daily_max_out || c.daily_max_in || 20) || 20); };
-  const batchCap = (dir) => { const c = S.cfg || {}; return Math.min(40, Number(dir === 'IN' ? c.daily_max_in : c.daily_max_out) || 20); };
+  const batchCap = (dir) => { if (teamMode()) return 40; const c = S.cfg || {}; return Math.min(40, Number(dir === 'IN' ? c.daily_max_in : c.daily_max_out) || 20); };
   async function vBatch() {
-    const p = LS.get('profile', {});
-    if (!S.batch) S.batch = { dir: p.last_dir || 'OUT', date: null, days: [], rows: [], results: null, f: { carrier_name: p.carrier_name || '', scac: p.scac || '', contact_name: p.contact_name || '', phone: p.phone || '', email: p.email || '' } };
+    const T = teamMode();
+    if (T && !canEdit()) { app().innerHTML = '<div class="note bad">View-only users cannot book.</div>'; return; }
+    const p = T ? LS.get('team_batch_info', {}) : LS.get('profile', {});
+    if (S.batch && S.batch.team !== T) S.batch = null;
+    if (!S.batch) S.batch = { team: T, force: false, dir: p.last_dir || 'OUT', date: null, days: [], rows: [], results: null, f: { carrier_name: p.carrier_name || '', scac: p.scac || '', contact_name: p.contact_name || '', phone: p.phone || '', email: p.email || '' } };
     const B = S.batch;
     if (!B.rows.length) B.rows = [newRow(), newRow(), newRow()];
-    app().innerHTML = '<div class="page-head"><div><h1>Book several loads</h1><p>One day at a time · all <b>53\' dry vans</b> · each load gets its own confirmation number and email.</p></div>' +
+    app().innerHTML = '<div class="page-head"><div><h1>Book several loads</h1><p>One day at a time · all <b>53\' dry vans</b> · each load gets its own confirmation number' + (T ? ' (emailed if you enter an email)' : ' and email') + '.</p></div>' +
       '<button class="btn btn-ghost btn-sm" type="button" id="bOne">Book one load instead</button></div>' +
       '<div class="card"><div class="card-body">' +
       '<div class="seg" id="bDir" style="margin-bottom:14px"><button type="button" data-d="IN">Inbound · delivering to us</button><button type="button" data-d="OUT">Outbound · picking up</button></div>' +
       '<div class="days" id="bDays"><div class="skel" style="height:80px;width:100%"></div></div><div id="bDayNote"></div></div></div>' +
-      '<div class="card"><div class="card-head"><h2>Your info (once for every load)</h2></div><div class="card-body"><form id="bInfo" class="form-grid" novalidate>' +
-      fld('carrier_name', 'Company / carrier name', B.f.carrier_name, true, 'class="input" autocomplete="organization"') +
+      '<div class="card"><div class="card-head"><h2>' + (T ? 'Booked as (once for every load)' : 'Your info (once for every load)') + '</h2></div><div class="card-body"><form id="bInfo" class="form-grid" novalidate>' +
+      fld('carrier_name', T ? 'Carrier / broker' : 'Company / carrier name', B.f.carrier_name, true, 'class="input" autocomplete="organization"') +
       fld('scac', 'SCAC or MC #', B.f.scac, false, 'class="input" autocapitalize="characters" autocomplete="off"') +
-      fld('contact_name', 'Your name', B.f.contact_name, true, 'class="input" autocomplete="name"') +
-      fld('phone', 'Phone', B.f.phone, true, 'class="input" type="tel" inputmode="tel" autocomplete="tel"') +
-      fld('email', 'Email (confirmations go here)', B.f.email, true, 'class="input" type="email" inputmode="email" autocomplete="email" autocapitalize="off"', 'full') +
+      fld('contact_name', T ? 'Contact' : 'Your name', B.f.contact_name, !T, 'class="input" autocomplete="name"') +
+      fld('phone', 'Phone', B.f.phone, !T, 'class="input" type="tel" inputmode="tel" autocomplete="tel"') +
+      fld('email', T ? 'Carrier email (gets the confirmations; optional)' : 'Email (confirmations go here)', B.f.email, !T, 'class="input" type="email" inputmode="email" autocomplete="email" autocapitalize="off"', 'full') +
       '</form></div></div>' +
       '<div class="card"><div class="card-head"><h2>Loads</h2><span class="hint" id="bCount"></span></div><div class="card-body">' +
       '<div class="b-tools"><button class="btn btn-ghost btn-sm" type="button" id="bAdd">+ Add load</button><button class="btn btn-ghost btn-sm" type="button" id="bPaste">Paste a list</button>' +
-      '<button class="btn btn-ghost btn-sm" type="button" id="bFill">Fill open times for me</button><span style="flex:1"></span><button class="btn btn-ghost btn-sm" type="button" id="bClear">Clear loads</button></div>' +
+      '<button class="btn btn-ghost btn-sm" type="button" id="bFill">Fill open times for me</button><span style="flex:1"></span>' +
+      (T ? '<label class="switch" style="margin-right:8px"><input type="checkbox" id="bForce"' + (B.force ? ' checked' : '') + '> Override (full, blocked, short-notice times; repeat order #)</label>' : '') +
+      '<button class="btn btn-ghost btn-sm" type="button" id="bClear">Clear loads</button></div>' +
       '<div id="bRows"></div><div id="bErr"></div>' +
       '<button class="btn btn-red btn-block" type="button" id="bGo" style="padding:15px;font-size:17px;margin-top:12px">Book all</button></div></div>' +
       '<div id="bRes"></div>';
-    $('#bOne').onclick = () => startBook(B.dir);
+    $('#bOne').onclick = () => (T ? teamBookModal({ dir: B.dir, date: B.date }) : startBook(B.dir));
+    const fz = $('#bForce'); if (fz) fz.onchange = () => { readRows(); B.force = fz.checked; renderRows(); };
     const ph = $('#bInfo [name=phone]'); ph.addEventListener('input', () => { ph.value = fmtPhone(ph.value); });
     $('#bInfo [name=scac]').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); });
     $$('#bInfo [name]').forEach((i) => i.addEventListener('input', () => { B.f[i.name] = i.value.trim(); }));
@@ -315,12 +321,13 @@
     $('#bGo').onclick = submitBatch;
     await batchLoad();
   }
-  function newRow() { return { ref: '', start: '', trailer: '', chk: null }; }
+  function newRow() { return { ref: '', start: '', trailer: '', carrier: '', chk: null }; }
   async function batchLoad() {
     const B = S.batch;
     $$('#bDir button').forEach((x) => x.classList.toggle('on', x.dataset.d === B.dir));
     try {
-      const r = await rpc('appt_availability', { p_dir: B.dir, p_from: S.cfg.today, p_days: Math.min(15, (S.cfg.max_days_ahead || 14) + 1), p_exclude_conf: null, p_site: S.cfg.site_id || 1 });
+      const r = await rpc('appt_availability', Object.assign({ p_dir: B.dir, p_from: S.batch.team ? ctNow().date : S.cfg.today, p_days: Math.min(15, (S.cfg.max_days_ahead || 14) + 1), p_exclude_conf: null, p_site: S.batch.team ? teamSite() : (S.cfg.site_id || 1) },
+        S.batch.team ? { p_admin_token: S.team.token } : {}));
       if (!r.ok) throw new Error(r.message);
       B.days = r.days;
       if (!B.date || !B.days.some((d) => d.date === B.date && bookable(d) > 0)) { const f = B.days.find((d) => bookable(d) > 0); B.date = f ? f.date : (B.days[0] || {}).date; }
@@ -339,17 +346,17 @@
     const on = $('#bDays .day-btn.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
     const d = batchDay();
     $('#bDayNote').innerHTML = d && d.open ? '<div class="hint" style="margin-top:8px">' + esc(fmtD(d.date, true)) + ': <b>' + bookable(d) + '</b> ' + DIRNAME[B.dir].toLowerCase() + ' time' + (bookable(d) === 1 ? '' : 's') + ' open' +
-      (d.day_left != null ? ' (' + d.day_left + ' left of the ' + batchCap(B.dir) + '-load daily limit)' : '') + '.</div>' : '';
+      (d.day_left != null ? ' (' + d.day_left + ' left of the ' + (d.day_max || batchCap(B.dir)) + '-load daily limit)' : '') + '.</div>' : '';
   }
   const batchDay = () => S.batch.days.find((d) => d.date === S.batch.date);
-  const openSlots = () => { const d = batchDay(); return d && d.open ? d.slots.filter((x) => x.ok) : []; };
+  const openSlots = () => { const d = batchDay(), B = S.batch; return d && d.open ? d.slots.filter((x) => x.ok || (B.team && B.force && x.why !== 'past')) : []; };
   function readRows() {
-    $$('#bRows .b-row').forEach((el) => { const r = S.batch.rows[Number(el.dataset.i)]; if (!r) return; r.ref = $('.b-ref', el).value.trim(); r.start = $('.b-time', el).value; r.trailer = $('.b-trl', el).value.trim(); });
+    $$('#bRows .b-row').forEach((el) => { const r = S.batch.rows[Number(el.dataset.i)]; if (!r) return; r.ref = $('.b-ref', el).value.trim(); r.start = $('.b-time', el).value; r.trailer = $('.b-trl', el).value.trim(); r.carrier = $('.b-car', el).value.trim(); });
   }
   function fillTimes() {
     const B = S.batch, used = new Set(B.rows.map((r) => r.start).filter(Boolean));
     const free = openSlots().filter((x) => !used.has(x.start));
-    const d = batchDay(); let room = d ? bookable(d) - used.size : 0;   // never past the day's load limit
+    const d = batchDay(); let room = d ? (B.team && B.force ? 999 : bookable(d) - used.size) : 0;   // never past the day's load limit (unless the team overrides)
     let n = 0;
     B.rows.forEach((r) => { if (r.ref && !r.start && free.length && room > 0) { r.start = free.shift().start; n++; room--; } });
     const left = B.rows.filter((r) => r.ref && !r.start).length;
@@ -358,14 +365,16 @@
   function renderRows() {
     const B = S.batch, slots = openSlots(), isOut = B.dir === 'OUT';
     const chosen = (i) => new Set(B.rows.filter((_, j) => j !== i).map((r) => r.start).filter(Boolean));
-    $('#bRows').innerHTML = '<div class="b-head"><span>#</span><span>' + (isOut ? 'ArcBest order #' : 'PO / SO / BOL') + '</span><span>Time</span><span>Trailer # (if known)</span><span></span></div>' +
+    $('#bRows').innerHTML = '<div class="b-head"><span>#</span><span>' + (isOut ? 'ArcBest order #' : 'PO / SO / BOL') + '</span><span>Time</span><span>Trucking company (if known)</span><span>Trailer # (if known)</span><span></span></div>' +
       B.rows.map((r, i) => {
         const taken = chosen(i);
-        const opts = '<option value="">Pick a time</option>' + slots.filter((x) => !taken.has(x.start) || x.start === r.start).map((x) => '<option value="' + esc(x.start) + '"' + (x.start === r.start ? ' selected' : '') + '>' + fmtT(x.t) + '</option>').join('');
+        const tag = { full: 'FULL', blocked: 'BLOCKED', too_soon: 'SHORT NOTICE', day_full: 'DAY FULL', cutoff: 'PAST CUTOFF', break: 'BREAK', too_far: 'FAR OUT' };
+        const opts = '<option value="">Pick a time</option>' + slots.filter((x) => !taken.has(x.start) || x.start === r.start).map((x) => '<option value="' + esc(x.start) + '"' + (x.start === r.start ? ' selected' : '') + '>' + fmtT(x.t) + (x.ok ? '' : ' — ' + (tag[x.why] || x.why)) + '</option>').join('');
         return '<div class="b-row" data-i="' + i + '"><span class="b-n">' + (i + 1) + '</span>' +
           '<input class="input b-ref" value="' + esc(r.ref) + '" ' + (isOut ? 'inputmode="numeric" maxlength="9" placeholder="801329932"' : 'autocapitalize="characters" placeholder="PO / SO / BOL"') + ' autocomplete="off" aria-label="Load ' + (i + 1) + ' number">' +
           '<select class="input b-time" aria-label="Load ' + (i + 1) + ' time">' + opts + '</select>' +
-          '<input class="input b-trl" value="' + esc(r.trailer) + '" autocapitalize="characters" autocomplete="off" placeholder="Optional" aria-label="Load ' + (i + 1) + ' trailer">' +
+          '<input class="input b-car" value="' + esc(r.carrier || '') + '" autocomplete="off" placeholder="Trucking company" aria-label="Load ' + (i + 1) + ' trucking company">' +
+          '<input class="input b-trl" value="' + esc(r.trailer) + '" autocapitalize="characters" autocomplete="off" placeholder="Trailer #" aria-label="Load ' + (i + 1) + ' trailer">' +
           '<button type="button" class="b-x" data-x="' + i + '" aria-label="Remove load ' + (i + 1) + '">✕</button>' +
           '<div class="b-chk">' + rowChk(r) + '</div></div>';
       }).join('');
@@ -378,14 +387,14 @@
     $$('#bRows .b-trl').forEach((x) => x.addEventListener('input', () => { x.value = x.value.toUpperCase(); }));
     const filled = B.rows.filter((r) => r.ref).length, d = batchDay(), timed = B.rows.filter((r) => r.start).length;
     $('#bCount').textContent = filled + ' of up to ' + batchCap(B.dir) + ' loads';
-    if (d && timed > bookable(d)) $('#bRows').insertAdjacentHTML('beforeend', '<div class="note warn" style="margin-top:8px">Only ' + bookable(d) + ' more ' + DIRNAME[B.dir].toLowerCase() + ' load' + (bookable(d) === 1 ? '' : 's') + ' can be booked this day (daily limit). Move the rest to another day.</div>');
+    if (d && !(B.team && B.force) && timed > bookable(d)) $('#bRows').insertAdjacentHTML('beforeend', '<div class="note warn" style="margin-top:8px">Only ' + bookable(d) + ' more ' + DIRNAME[B.dir].toLowerCase() + ' load' + (bookable(d) === 1 ? '' : 's') + ' can be booked this day (daily limit). Move the rest to another day.</div>');
     if (isOut) B.rows.forEach((r, i) => { if (r.ref.length === 9 && !r.chk) rowCheck(i); });
   }
   function rowChk(r) {
     const c = r.chk;
     if (!c) return '';
     if (c.dup) return '<span class="bad">' + esc(c.dup_message) + '</span>';
-    if (c.found) return '<span class="good">✓ ' + esc(c.units) + ' unit' + (Number(c.units) === 1 ? '' : 's') + ' to ' + esc([c.city, c.state].filter(Boolean).join(', ')) + '</span>';
+    if (c.found) return '<span class="good">✓ ' + esc(c.units) + ' unit' + (Number(c.units) === 1 ? '' : 's') + ' to ' + (c.dealer ? esc(c.dealer) + ', ' : '') + esc([c.city, c.state].filter(Boolean).join(', ')) + (c.ca ? ' · CA units' : '') + '</span>';
     return '<span class="warn">Not on ArcBest\'s open order list yet. Double-check the number (you can still book it).</span>';
   }
   const rowTimers = {};
@@ -396,13 +405,18 @@
     if (!r || r.ref.length !== 9) { if (r) r.chk = null; show(); return; }
     const ref = r.ref;
     rowTimers[i] = setTimeout(async () => {
-      try { const c = await rpc('appt_order_check', { p_ref: ref }); if (r.ref === ref) { r.chk = c && c.ok && c.valid ? c : null; show(); } } catch (e) { /* the server checks again when booking */ }
+      try {
+        let c;
+        if (B.team) { const x = await trpc('appt_admin_order', { p_ref: ref }); c = x && x.ok && x.valid ? Object.assign({ ok: true, valid: true, dup: x.dup, dup_message: x.dup_message }, x.order || {}) : null; }
+        else c = await rpc('appt_order_check', { p_ref: ref });
+        if (r.ref === ref) { r.chk = c && c.ok && c.valid ? c : null; show(); }
+      } catch (e) { /* the server checks again when booking */ }
     }, 300);
   }
   function pasteModal() {
     const B = S.batch;
     const m = modal('Paste a list of loads', '<p>Paste ' + (B.dir === 'OUT' ? 'ArcBest order numbers' : 'PO / SO / BOL numbers') + ', one per line (straight from a spreadsheet column is fine). ' +
-      'If a line also has a trailer number after the load number, it is picked up too.</p><textarea class="input" id="pTxt" rows="9" style="margin-top:10px;font-family:monospace"></textarea>' +
+      'A line can also carry the trucking company and trailer # after the load number (separate columns), and they are picked up too.</p><textarea class="input" id="pTxt" rows="9" style="margin-top:10px;font-family:monospace"></textarea>' +
       '<label class="switch" style="margin-top:10px"><input type="checkbox" id="pFill" checked> Fill open times for me</label>',
       '<button class="btn btn-ghost" type="button" id="pX">Cancel</button><button class="btn btn-red" type="button" id="pGo">Add loads</button>');
     $('#pX', m.el).onclick = m.close;
@@ -412,10 +426,13 @@
       const add = [];
       lines.forEach((l) => {
         const parts = l.split(/[\t,;]+|\s{2,}/).map((x) => x.trim()).filter(Boolean);
-        let ref = parts[0] || '', trl = parts[1] || '';
-        if (B.dir === 'OUT') { const mm = l.match(/8\d{8}/); ref = mm ? mm[0] : ''; trl = parts.find((x) => x !== ref && !/8\d{8}/.test(x)) || ''; }
-        else ref = ref.toUpperCase();
-        if (ref && !add.some((x) => x.ref === ref) && !B.rows.some((x) => x.ref === ref)) add.push({ ref, start: '', trailer: trl.toUpperCase().slice(0, 30), chk: null });
+        let ref = parts[0] || '';
+        if (B.dir === 'OUT') { const mm = l.match(/8\d{8}/); ref = mm ? mm[0] : ''; } else ref = ref.toUpperCase();
+        // after the load number: "trucking company, trailer #" — a lone extra column is a trailer # if it has no spaces and a digit, otherwise a trucking company
+        const rest = parts.filter((x) => x !== ref && !(B.dir === 'OUT' && /8\d{8}/.test(x)));
+        let car = '', trl = '';
+        if (rest.length >= 2) { car = rest[0]; trl = rest[1]; } else if (rest.length === 1) { if (/\d/.test(rest[0]) && !/\s/.test(rest[0])) trl = rest[0]; else car = rest[0]; }
+        if (ref && !add.some((x) => x.ref === ref) && !B.rows.some((x) => x.ref === ref)) add.push({ ref, start: '', trailer: trl.toUpperCase().slice(0, 30), carrier: car.slice(0, 80), chk: null });
       });
       if (!add.length) { toast('No load numbers found in that text.', true); return; }
       B.rows = B.rows.filter((r) => r.ref || r.start || r.trailer).concat(add);
@@ -431,11 +448,11 @@
   async function submitBatch() {
     const B = S.batch, err = $('#bErr');
     readRows();
-    const f = B.f, miss = [];
-    if (!f.carrier_name) miss.push('company / carrier name');
-    if (!f.contact_name) miss.push('your name');
-    if ((f.phone || '').replace(/\D/g, '').length < 10) miss.push('phone');
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email || '')) miss.push('email');
+    const f = B.f, miss = [], T = B.team;
+    if (!f.carrier_name) miss.push(T ? 'carrier / broker' : 'company / carrier name');
+    if (!T && !f.contact_name) miss.push('your name');
+    if (!T && (f.phone || '').replace(/\D/g, '').length < 10) miss.push('phone');
+    if ((!T || f.email) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email || '')) miss.push('email');
     const rows = B.rows.filter((r) => r.ref || r.start);
     if (!rows.length) miss.push('at least one load');
     const noTime = rows.filter((r) => r.ref && !r.start).length, noRef = rows.filter((r) => !r.ref).length;
@@ -449,12 +466,14 @@
     err.innerHTML = '';
     busy(true, 'Booking ' + rows.length + ' load' + (rows.length === 1 ? '' : 's') + '…');
     try {
-      const r = await rpc('appt_book_batch', { p: { direction: B.dir, site_id: S.cfg.site_id || 1, carrier_name: f.carrier_name, scac: f.scac, contact_name: f.contact_name, phone: f.phone, email: f.email,
-        trailer_type: BATCH_TRAILER, rows: rows.map((x) => ({ ref_no: x.ref, start: x.start, trailer_no: x.trailer })) } });
+      const body = { direction: B.dir, site_id: T ? teamSite() : (S.cfg.site_id || 1), carrier_name: f.carrier_name, scac: f.scac, contact_name: f.contact_name, phone: f.phone, email: f.email,
+        trailer_type: BATCH_TRAILER, rows: rows.map((x) => ({ ref_no: x.ref, start: x.start, trailer_no: x.trailer, actual_carrier: x.carrier || '' })) };
+      const r = T ? await trpc('appt_admin_book_batch', { p: body, p_force: !!B.force }) : await rpc('appt_book_batch', { p: body });
       if (!r.ok) { err.innerHTML = '<div class="note bad" style="margin-top:12px">' + esc(r.message) + '</div>'; return; }
-      LS.set('profile', Object.assign(LS.get('profile', {}), { carrier_name: f.carrier_name, scac: f.scac, contact_name: f.contact_name, phone: f.phone, email: f.email, trailer_type: BATCH_TRAILER, last_dir: B.dir }));
+      if (T) LS.set('team_batch_info', { carrier_name: f.carrier_name, scac: f.scac, contact_name: f.contact_name, phone: f.phone, email: f.email, last_dir: B.dir });
+      else LS.set('profile', Object.assign(LS.get('profile', {}), { carrier_name: f.carrier_name, scac: f.scac, contact_name: f.contact_name, phone: f.phone, email: f.email, trailer_type: BATCH_TRAILER, last_dir: B.dir }));
       const res = r.results || [];
-      res.filter((x) => x.ok).forEach((x) => rememberMine(x.appointment, x.token));
+      if (!T) res.filter((x) => x.ok).forEach((x) => rememberMine(x.appointment, x.token));
       if (window.lwhTrack) window.lwhTrack('batch_book');
       // keep only the loads that didn't book, so they can be fixed and tried again
       const failed = new Set(res.filter((x) => !x.ok).map((x) => x.row - 1));
@@ -465,9 +484,11 @@
       renderChrome();
       $('#bRes').innerHTML = '<div class="card" id="bResCard"><div class="card-head"><h2>' + r.booked + ' booked' + (r.failed ? ' · ' + r.failed + ' not booked' : '') + '</h2></div><div class="card-body flush">' +
         res.map((x) => '<div class="list-row"><div class="grow"><div class="t">' + (x.ok ? '✓ ' : '✕ ') + esc(x.ref_no) + (x.ok ? ' · ' + esc(fmtD(x.appointment.local_date)) + ' ' + fmtT(x.appointment.local_time) : '') + '</div>' +
-          '<div class="s">' + (x.ok ? 'Confirmation <b>' + esc(x.appointment.conf_no) + '</b> · emailed to ' + esc(f.email) : esc(x.message || 'Not booked')) + '</div></div>' +
+          '<div class="s">' + (x.ok ? 'Confirmation <b>' + esc(x.appointment.conf_no) + '</b>' + (f.email ? ' · emailed to ' + esc(f.email) : '') + (x.override ? ' · override: ' + esc(x.override) : '') : esc(x.message || 'Not booked')) + '</div></div>' +
           (x.ok ? '<span class="st st-BOOKED">Booked</span>' : '<span class="st st-NO_SHOW">Not booked</span>') + '</div>').join('') + '</div>' +
-        (r.failed ? '<div class="card-body"><div class="note warn">The loads that didn\'t book are still in the list above. Pick new times and press Book all again.</div></div>' : '') + '</div>';
+        (r.failed ? '<div class="card-body"><div class="note warn">The loads that didn\'t book are still in the list above. Pick new times and press Book all again.' + (T ? ' Tick Override to book a full or short-notice time anyway.' : '') + '</div></div>' : '') +
+        (T && r.booked ? '<div class="card-body"><button class="btn btn-black" type="button" id="bToBoard">Open the Dock Board</button></div>' : '') + '</div>';
+      const tb = $('#bToBoard'); if (tb) tb.onclick = () => { const ok1 = res.find((x) => x.ok); if (ok1) S.team.date = ok1.appointment.local_date; go('board'); };
       $('#bResCard').scrollIntoView({ block: 'start', behavior: 'smooth' });
       toast(r.booked + ' load' + (r.booked === 1 ? '' : 's') + ' booked.' + (r.failed ? ' ' + r.failed + (r.failed === 1 ? ' needs' : ' need') + ' attention.' : ''), !!r.failed && !r.booked);
     } catch (e) { err.innerHTML = '<div class="note bad" style="margin-top:12px">' + esc(e.message) + '</div>'; } finally { busy(false); }
@@ -597,7 +618,7 @@
     const b = S.book;
     if (!b || !b.slot) return go('book');
     const p = LS.get('profile', {});
-    const f = Object.assign({ carrier_name: '', scac: '', contact_name: '', phone: '', email: '', trailer_type: '', ref_no: '', trailer_no: '', notes: '' }, p, b.form || {});
+    const f = Object.assign({ carrier_name: '', scac: '', contact_name: '', phone: '', email: '', trailer_type: '', ref_no: '', trailer_no: '', notes: '' }, p, { actual_carrier: '' }, b.form || {});
     app().innerHTML = stepsHtml(2) +
       '<div class="pick-summary" style="margin:0 0 16px"><div><div style="font-size:13px;opacity:.85">' + DIRNAME[b.dir] + ' appointment</div><b>' + esc(fmtD(b.slot.date)) + ' · ' + fmtT(b.slot.t) + '</b></div>' +
       '<button class="btn btn-sm btn-ghost" type="button" id="chgTime">Change time</button></div>' +
@@ -610,6 +631,7 @@
         : fld('ref_no', 'PO / BOL number', f.ref_no, true, 'class="input big" autocapitalize="characters" autocomplete="off" placeholder="PO or BOL #"', 'full')) +
       fld('carrier_name', 'Carrier name', f.carrier_name, true, 'class="input" autocomplete="organization"') +
       fld('scac', 'SCAC or MC #', f.scac, false, 'class="input" autocapitalize="characters" autocomplete="off"') +
+      fld('actual_carrier', 'Trucking company hauling it (if you are a broker)', f.actual_carrier, false, 'class="input" autocomplete="off"', 'full') +
       fld('contact_name', 'Your name', f.contact_name, true, 'class="input" autocomplete="name"') +
       fld('phone', 'Phone', f.phone, true, 'class="input" type="tel" inputmode="tel" autocomplete="tel"') +
       fld('email', 'Email (for your confirmation)', f.email, true, 'class="input" type="email" inputmode="email" autocomplete="email" autocapitalize="off"', 'full') +
@@ -1273,6 +1295,7 @@
       '<div class="row-2"><div class="field"><label>PO / BOL *</label><input class="input" id="tb_ref_no" autocapitalize="characters"></div>' +
       '<div class="field"><label>Trailer type *</label><select class="input" id="tb_trailer_type"><option value="">—</option>' + TRAILERS.map((t) => '<option>' + esc(t) + '</option>').join('') + '</select></div></div>' +
       '<div class="row-2"><div class="field"><label>Carrier *</label><input class="input" id="tb_carrier_name"></div><div class="field"><label>SCAC / MC</label><input class="input" id="tb_scac" autocapitalize="characters"></div></div>' +
+      '<div class="field"><label>Trucking company hauling it (if booked through a broker)</label><input class="input" id="tb_actual_carrier"></div>' +
       '<div class="row-2"><div class="field"><label>Contact</label><input class="input" id="tb_contact_name"></div><div class="field"><label>Phone</label><input class="input" id="tb_phone" type="tel"></div></div>' +
       '<div id="tbOrd" style="margin:-4px 0 12px"></div>' +
       '<div class="field"><label>Carrier email (gets the confirmation)</label><input class="input" id="tb_email" type="email" autocapitalize="off"></div>' +
@@ -1300,7 +1323,7 @@
     $('#tbX', m.el).onclick = m.close;
     $('#tbGo', m.el).onclick = async () => {
       const p = { direction: d0, start: $('#tbTime').value };
-      ['ref_no', 'trailer_type', 'carrier_name', 'scac', 'contact_name', 'phone', 'email', 'team_notes'].forEach((k) => { p[k] = $('#tb_' + k).value.trim(); });
+      ['ref_no', 'trailer_type', 'carrier_name', 'scac', 'actual_carrier', 'contact_name', 'phone', 'email', 'team_notes'].forEach((k) => { p[k] = $('#tb_' + k).value.trim(); });
       if (!p.start || !p.ref_no || !p.trailer_type || !p.carrier_name) { toast('Time, PO/BOL, trailer type and carrier are required.', true); return; }
       busy(true, 'Booking…');
       try {

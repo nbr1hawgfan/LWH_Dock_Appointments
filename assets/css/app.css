@@ -493,7 +493,7 @@ button.tile.focus-on { outline: 3px solid var(--teal); outline-offset: -3px; }
 .batch-cta i { font-style: normal; font-size: 26px; color: var(--accent); }
 .batch-cta:hover { background: var(--in-tint); }
 .b-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-.b-head, .b-row { display: grid; grid-template-columns: 28px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 40px; gap: 8px; align-items: center; }
+.b-head, .b-row { display: grid; grid-template-columns: 28px minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, .9fr) 40px; gap: 8px; align-items: center; }
 .b-head { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--ink-2); padding: 0 0 4px; }
 .b-row { padding: 6px 0; border-top: 1px solid var(--line-2); }
 .b-row .input { padding: 9px 10px; }
@@ -505,8 +505,8 @@ button.tile.focus-on { outline: 3px solid var(--teal); outline-offset: -3px; }
 .b-chk .good { color: var(--green); } .b-chk .warn { color: #8A5300; } .b-chk .bad { color: #9E0E26; }
 @media (max-width: 720px) {
   .b-head { display: none; }
-  .b-row { grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr) 40px; grid-template-areas: "n ref ref x" "n time trl x" ". chk chk chk"; }
-  .b-n { grid-area: n; } .b-ref { grid-area: ref; } .b-time { grid-area: time; } .b-trl { grid-area: trl; } .b-x { grid-area: x; align-self: stretch; height: auto; } .b-chk { grid-area: chk; }
+  .b-row { grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr) 40px; grid-template-areas: "n ref ref x" "n time trl x" "n car car x" ". chk chk chk"; }
+  .b-n { grid-area: n; } .b-ref { grid-area: ref; } .b-time { grid-area: time; } .b-trl { grid-area: trl; } .b-car { grid-area: car; } .b-x { grid-area: x; align-self: stretch; height: auto; } .b-chk { grid-area: chk; }
 }
 
 /* ---------- v2.3.0 — wide screens (LWH team screens on a PC monitor) ----------
