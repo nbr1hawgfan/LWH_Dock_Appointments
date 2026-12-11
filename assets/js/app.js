@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.4.0';
+  const VERSION = '2.5.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -184,7 +184,7 @@
       ? [['board', 'Dock Board'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['search', 'Search'], ['blocks', 'Block Time'], ['settings', 'Settings'], ['tvopen', 'Dock TV ↗']]
       : [['home', 'Home'], ['book', 'Book'], ['mine', 'My Appointments'], ['find', 'Find']];
     const links = teamMode() ? (S.team.links || LS.get('team_links', [])) : [];
-    nav.innerHTML = items.map(([v, l]) => '<button type="button" data-v="' + v + '" class="' + (S.view === v || (v === 'book' && S.view === 'details') ? 'active' : '') + '">' + l + (v === 'mine' ? mineCount() : '') + '</button>').join('') +
+    nav.innerHTML = items.map(([v, l]) => '<button type="button" data-v="' + v + '" class="' + (S.view === v || (v === 'book' && (S.view === 'details' || S.view === 'batch')) ? 'active' : '') + '">' + l + (v === 'mine' ? mineCount() : '') + '</button>').join('') +
       links.filter((x) => x && /^https:\/\//.test(x.url || '')).map((x) => '<a class="nav-link" href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.label || 'App') + ' ↗</a>').join('') +
       (teamMode() ? '<span class="spacer"></span><button type="button" class="logout" data-v="logout">Sign out</button>' : '');
     $$('button', nav).forEach((b) => b.onclick = () => go(b.dataset.v));
@@ -225,7 +225,7 @@
     history.replaceState(null, '', u.pathname + u.search);
     renderChrome();
     window.scrollTo(0, 0);
-    const R = { home: vHome, book: vBook, details: vDetails, done: vDone, mine: vMine, find: vFind, manage: vManage, login: vLogin, board: vBoard, calendar: vCalendar, shipments: vShipments, tbook: () => teamBookModal({}), search: vSearch, blocks: vBlocks, settings: vSettings, tv: vTV }[v];
+    const R = { home: vHome, book: vBook, details: vDetails, done: vDone, mine: vMine, find: vFind, manage: vManage, login: vLogin, batch: vBatch, board: vBoard, calendar: vCalendar, shipments: vShipments, tbook: () => teamBookModal({}), search: vSearch, blocks: vBlocks, settings: vSettings, tv: vTV }[v];
     if (v === 'tbook') { S.view = 'board'; renderChrome(); vBoard(); teamBookModal({}); return; }
     (R || vHome)();
   }
@@ -251,12 +251,14 @@
       '<div class="dir-pick">' +
       '<button class="dir-btn" type="button" data-d="IN"><span class="tag">Delivering to us</span><b>Inbound</b><span>Drop off / unload at our dock</span></button>' +
       '<button class="dir-btn out" type="button" data-d="OUT"><span class="tag">Picking up from us</span><b>Outbound</b><span>Pick up / load at our dock</span></button></div>' +
+      '<button type="button" class="batch-cta" id="goBatch"><b>Booking several loads?</b><span>Book up to ' + batchMax() + ' loads for one day at once (53\' dry vans)</span><i>›</i></button>' +
       (mine.length ? '<div class="card"><div class="card-head"><h2>Your upcoming appointments</h2></div><div class="card-body" id="homeMine"><div class="skel" style="height:60px"></div></div></div>' : '') +
       '<div class="quick"><button class="btn btn-ghost btn-block" type="button" id="qFind">Find an appointment</button>' +
       '<button class="btn btn-ghost btn-block" type="button" id="qMine">My appointments</button></div>';
     $$('.dir-btn').forEach((b) => b.onclick = () => startBook(b.dataset.d));
     $('#qFind').onclick = () => go('find');
     $('#qMine').onclick = () => go('mine');
+    $('#goBatch').onclick = () => { S.batch = null; go('batch'); };
     const cs = $('#chgSite'); if (cs) cs.onclick = () => vPickSite();
     if (mine.length) loadMine($('#homeMine'), 3);
   }
@@ -268,6 +270,207 @@
       try { LS.set('site', Number(b.dataset.s)); await useSite(b.dataset.s); if (window.lwhTrack) window.lwhTrack('site_' + b.dataset.s); go('home'); }
       catch (e) { toast(e.message, true); } finally { busy(false); }
     });
+  }
+
+  // =====================================================================
+  //  v2.5.0 — BOOK SEVERAL LOADS AT ONCE (carrier page: ArcBest schedulers, brokerage, dedicated carriers)
+  //  One day, one direction, 53' dry vans. Contact info once; per load: order # / PO, an open time, trailer # if known.
+  //  The server books each load through every normal check and reports the ones it couldn't.
+  // =====================================================================
+  const BATCH_TRAILER = "53' Dry Van";
+  const batchMax = () => { const c = S.cfg || {}; return Math.min(40, Number(c.daily_max_out || c.daily_max_in || 20) || 20); };
+  const batchCap = (dir) => { const c = S.cfg || {}; return Math.min(40, Number(dir === 'IN' ? c.daily_max_in : c.daily_max_out) || 20); };
+  async function vBatch() {
+    const p = LS.get('profile', {});
+    if (!S.batch) S.batch = { dir: p.last_dir || 'OUT', date: null, days: [], rows: [], results: null, f: { carrier_name: p.carrier_name || '', scac: p.scac || '', contact_name: p.contact_name || '', phone: p.phone || '', email: p.email || '' } };
+    const B = S.batch;
+    if (!B.rows.length) B.rows = [newRow(), newRow(), newRow()];
+    app().innerHTML = '<div class="page-head"><div><h1>Book several loads</h1><p>One day at a time · all <b>53\' dry vans</b> · each load gets its own confirmation number and email.</p></div>' +
+      '<button class="btn btn-ghost btn-sm" type="button" id="bOne">Book one load instead</button></div>' +
+      '<div class="card"><div class="card-body">' +
+      '<div class="seg" id="bDir" style="margin-bottom:14px"><button type="button" data-d="IN">Inbound · delivering to us</button><button type="button" data-d="OUT">Outbound · picking up</button></div>' +
+      '<div class="days" id="bDays"><div class="skel" style="height:80px;width:100%"></div></div><div id="bDayNote"></div></div></div>' +
+      '<div class="card"><div class="card-head"><h2>Your info (once for every load)</h2></div><div class="card-body"><form id="bInfo" class="form-grid" novalidate>' +
+      fld('carrier_name', 'Company / carrier name', B.f.carrier_name, true, 'class="input" autocomplete="organization"') +
+      fld('scac', 'SCAC or MC #', B.f.scac, false, 'class="input" autocapitalize="characters" autocomplete="off"') +
+      fld('contact_name', 'Your name', B.f.contact_name, true, 'class="input" autocomplete="name"') +
+      fld('phone', 'Phone', B.f.phone, true, 'class="input" type="tel" inputmode="tel" autocomplete="tel"') +
+      fld('email', 'Email (confirmations go here)', B.f.email, true, 'class="input" type="email" inputmode="email" autocomplete="email" autocapitalize="off"', 'full') +
+      '</form></div></div>' +
+      '<div class="card"><div class="card-head"><h2>Loads</h2><span class="hint" id="bCount"></span></div><div class="card-body">' +
+      '<div class="b-tools"><button class="btn btn-ghost btn-sm" type="button" id="bAdd">+ Add load</button><button class="btn btn-ghost btn-sm" type="button" id="bPaste">Paste a list</button>' +
+      '<button class="btn btn-ghost btn-sm" type="button" id="bFill">Fill open times for me</button><span style="flex:1"></span><button class="btn btn-ghost btn-sm" type="button" id="bClear">Clear loads</button></div>' +
+      '<div id="bRows"></div><div id="bErr"></div>' +
+      '<button class="btn btn-red btn-block" type="button" id="bGo" style="padding:15px;font-size:17px;margin-top:12px">Book all</button></div></div>' +
+      '<div id="bRes"></div>';
+    $('#bOne').onclick = () => startBook(B.dir);
+    const ph = $('#bInfo [name=phone]'); ph.addEventListener('input', () => { ph.value = fmtPhone(ph.value); });
+    $('#bInfo [name=scac]').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); });
+    $$('#bInfo [name]').forEach((i) => i.addEventListener('input', () => { B.f[i.name] = i.value.trim(); }));
+    $$('#bDir button').forEach((b) => b.onclick = async () => { if (B.dir === b.dataset.d) return; B.dir = b.dataset.d; B.days = []; B.rows.forEach((r) => { r.start = ''; r.chk = null; }); await batchLoad(); });
+    $('#bAdd').onclick = () => { readRows(); if (B.rows.length >= batchCap(B.dir)) return toast('Up to ' + batchCap(B.dir) + ' loads at a time.', true); B.rows.push(newRow()); renderRows(); const l = $$('#bRows .b-ref'); if (l.length) l[l.length - 1].focus(); };
+    $('#bClear').onclick = () => { if (!confirm('Clear all the loads?')) return; B.rows = [newRow(), newRow(), newRow()]; B.results = null; $('#bRes').innerHTML = ''; renderRows(); };
+    $('#bPaste').onclick = pasteModal;
+    $('#bFill').onclick = () => { readRows(); fillTimes(); renderRows(); };
+    $('#bGo').onclick = submitBatch;
+    await batchLoad();
+  }
+  function newRow() { return { ref: '', start: '', trailer: '', chk: null }; }
+  async function batchLoad() {
+    const B = S.batch;
+    $$('#bDir button').forEach((x) => x.classList.toggle('on', x.dataset.d === B.dir));
+    try {
+      const r = await rpc('appt_availability', { p_dir: B.dir, p_from: S.cfg.today, p_days: Math.min(15, (S.cfg.max_days_ahead || 14) + 1), p_exclude_conf: null, p_site: S.cfg.site_id || 1 });
+      if (!r.ok) throw new Error(r.message);
+      B.days = r.days;
+      if (!B.date || !B.days.some((d) => d.date === B.date && bookable(d) > 0)) { const f = B.days.find((d) => bookable(d) > 0); B.date = f ? f.date : (B.days[0] || {}).date; }
+      renderBatchDays(); renderRows();
+    } catch (e) { $('#bDays').innerHTML = '<div class="note bad">' + esc(e.message) + '</div>'; }
+  }
+  function renderBatchDays() {
+    const B = S.batch;
+    $('#bDays').innerHTML = B.days.map((d) => {
+      const dd = pd(d.date), n = bookable(d);
+      return '<button type="button" class="day-btn ' + (!d.open ? 'closed' : n ? '' : 'none') + (d.date === B.date ? ' on' : '') + '" data-d="' + d.date + '"' + (!d.open ? ' disabled' : '') + '>' +
+        '<div class="dw">' + (d.date === S.cfg.today ? 'Today' : DOW[dd.getDay()]) + '</div><div class="dn">' + dd.getDate() + '</div><div class="dm">' + MON[dd.getMonth()] + '</div>' +
+        '<div class="dc">' + (!d.open ? 'Closed' : n ? n + ' open' : dayCutoff(d) ? 'Cutoff' : 'Full') + '</div></button>';
+    }).join('');
+    $$('#bDays .day-btn[data-d]').forEach((x) => x.onclick = () => { readRows(); B.date = x.dataset.d; B.rows.forEach((r) => { r.start = ''; }); renderBatchDays(); renderRows(); });
+    const on = $('#bDays .day-btn.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+    const d = batchDay();
+    $('#bDayNote').innerHTML = d && d.open ? '<div class="hint" style="margin-top:8px">' + esc(fmtD(d.date, true)) + ': <b>' + bookable(d) + '</b> ' + DIRNAME[B.dir].toLowerCase() + ' time' + (bookable(d) === 1 ? '' : 's') + ' open' +
+      (d.day_left != null ? ' (' + d.day_left + ' left of the ' + batchCap(B.dir) + '-load daily limit)' : '') + '.</div>' : '';
+  }
+  const batchDay = () => S.batch.days.find((d) => d.date === S.batch.date);
+  const openSlots = () => { const d = batchDay(); return d && d.open ? d.slots.filter((x) => x.ok) : []; };
+  function readRows() {
+    $$('#bRows .b-row').forEach((el) => { const r = S.batch.rows[Number(el.dataset.i)]; if (!r) return; r.ref = $('.b-ref', el).value.trim(); r.start = $('.b-time', el).value; r.trailer = $('.b-trl', el).value.trim(); });
+  }
+  function fillTimes() {
+    const B = S.batch, used = new Set(B.rows.map((r) => r.start).filter(Boolean));
+    const free = openSlots().filter((x) => !used.has(x.start));
+    const d = batchDay(); let room = d ? bookable(d) - used.size : 0;   // never past the day's load limit
+    let n = 0;
+    B.rows.forEach((r) => { if (r.ref && !r.start && free.length && room > 0) { r.start = free.shift().start; n++; room--; } });
+    const left = B.rows.filter((r) => r.ref && !r.start).length;
+    toast(n ? 'Filled ' + n + ' time' + (n === 1 ? '' : 's') + '.' + (left ? ' ' + left + ' load' + (left === 1 ? '' : 's') + ' still need a time: not enough open times this day.' : '') : left ? 'No open times left this day for those loads.' : 'Enter the order / PO numbers first.', !n && left > 0);
+  }
+  function renderRows() {
+    const B = S.batch, slots = openSlots(), isOut = B.dir === 'OUT';
+    const chosen = (i) => new Set(B.rows.filter((_, j) => j !== i).map((r) => r.start).filter(Boolean));
+    $('#bRows').innerHTML = '<div class="b-head"><span>#</span><span>' + (isOut ? 'ArcBest order #' : 'PO / SO / BOL') + '</span><span>Time</span><span>Trailer # (if known)</span><span></span></div>' +
+      B.rows.map((r, i) => {
+        const taken = chosen(i);
+        const opts = '<option value="">Pick a time</option>' + slots.filter((x) => !taken.has(x.start) || x.start === r.start).map((x) => '<option value="' + esc(x.start) + '"' + (x.start === r.start ? ' selected' : '') + '>' + fmtT(x.t) + '</option>').join('');
+        return '<div class="b-row" data-i="' + i + '"><span class="b-n">' + (i + 1) + '</span>' +
+          '<input class="input b-ref" value="' + esc(r.ref) + '" ' + (isOut ? 'inputmode="numeric" maxlength="9" placeholder="801329932"' : 'autocapitalize="characters" placeholder="PO / SO / BOL"') + ' autocomplete="off" aria-label="Load ' + (i + 1) + ' number">' +
+          '<select class="input b-time" aria-label="Load ' + (i + 1) + ' time">' + opts + '</select>' +
+          '<input class="input b-trl" value="' + esc(r.trailer) + '" autocapitalize="characters" autocomplete="off" placeholder="Optional" aria-label="Load ' + (i + 1) + ' trailer">' +
+          '<button type="button" class="b-x" data-x="' + i + '" aria-label="Remove load ' + (i + 1) + '">✕</button>' +
+          '<div class="b-chk">' + rowChk(r) + '</div></div>';
+      }).join('');
+    $$('#bRows .b-x').forEach((x) => x.onclick = () => { readRows(); B.rows.splice(Number(x.dataset.x), 1); if (!B.rows.length) B.rows.push(newRow()); renderRows(); });
+    $$('#bRows .b-time').forEach((x) => x.onchange = () => { readRows(); renderRows(); });
+    $$('#bRows .b-ref').forEach((x) => x.addEventListener('input', () => {
+      if (isOut) x.value = x.value.replace(/\D/g, '').slice(0, 9); else x.value = x.value.toUpperCase();
+      const i = Number(x.closest('.b-row').dataset.i); B.rows[i].ref = x.value.trim(); if (isOut) rowCheck(i);
+    }));
+    $$('#bRows .b-trl').forEach((x) => x.addEventListener('input', () => { x.value = x.value.toUpperCase(); }));
+    const filled = B.rows.filter((r) => r.ref).length, d = batchDay(), timed = B.rows.filter((r) => r.start).length;
+    $('#bCount').textContent = filled + ' of up to ' + batchCap(B.dir) + ' loads';
+    if (d && timed > bookable(d)) $('#bRows').insertAdjacentHTML('beforeend', '<div class="note warn" style="margin-top:8px">Only ' + bookable(d) + ' more ' + DIRNAME[B.dir].toLowerCase() + ' load' + (bookable(d) === 1 ? '' : 's') + ' can be booked this day (daily limit). Move the rest to another day.</div>');
+    if (isOut) B.rows.forEach((r, i) => { if (r.ref.length === 9 && !r.chk) rowCheck(i); });
+  }
+  function rowChk(r) {
+    const c = r.chk;
+    if (!c) return '';
+    if (c.dup) return '<span class="bad">' + esc(c.dup_message) + '</span>';
+    if (c.found) return '<span class="good">✓ ' + esc(c.units) + ' unit' + (Number(c.units) === 1 ? '' : 's') + ' to ' + esc([c.city, c.state].filter(Boolean).join(', ')) + '</span>';
+    return '<span class="warn">Not on ArcBest\'s open order list yet. Double-check the number (you can still book it).</span>';
+  }
+  const rowTimers = {};
+  function rowCheck(i) {
+    const B = S.batch, r = B.rows[i];
+    clearTimeout(rowTimers[i]);
+    const show = () => { const el = $('#bRows .b-row[data-i="' + i + '"] .b-chk'); if (el) el.innerHTML = rowChk(r); };
+    if (!r || r.ref.length !== 9) { if (r) r.chk = null; show(); return; }
+    const ref = r.ref;
+    rowTimers[i] = setTimeout(async () => {
+      try { const c = await rpc('appt_order_check', { p_ref: ref }); if (r.ref === ref) { r.chk = c && c.ok && c.valid ? c : null; show(); } } catch (e) { /* the server checks again when booking */ }
+    }, 300);
+  }
+  function pasteModal() {
+    const B = S.batch;
+    const m = modal('Paste a list of loads', '<p>Paste ' + (B.dir === 'OUT' ? 'ArcBest order numbers' : 'PO / SO / BOL numbers') + ', one per line (straight from a spreadsheet column is fine). ' +
+      'If a line also has a trailer number after the load number, it is picked up too.</p><textarea class="input" id="pTxt" rows="9" style="margin-top:10px;font-family:monospace"></textarea>' +
+      '<label class="switch" style="margin-top:10px"><input type="checkbox" id="pFill" checked> Fill open times for me</label>',
+      '<button class="btn btn-ghost" type="button" id="pX">Cancel</button><button class="btn btn-red" type="button" id="pGo">Add loads</button>');
+    $('#pX', m.el).onclick = m.close;
+    $('#pGo', m.el).onclick = () => {
+      readRows();
+      const lines = $('#pTxt').value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const add = [];
+      lines.forEach((l) => {
+        const parts = l.split(/[\t,;]+|\s{2,}/).map((x) => x.trim()).filter(Boolean);
+        let ref = parts[0] || '', trl = parts[1] || '';
+        if (B.dir === 'OUT') { const mm = l.match(/8\d{8}/); ref = mm ? mm[0] : ''; trl = parts.find((x) => x !== ref && !/8\d{8}/.test(x)) || ''; }
+        else ref = ref.toUpperCase();
+        if (ref && !add.some((x) => x.ref === ref) && !B.rows.some((x) => x.ref === ref)) add.push({ ref, start: '', trailer: trl.toUpperCase().slice(0, 30), chk: null });
+      });
+      if (!add.length) { toast('No load numbers found in that text.', true); return; }
+      B.rows = B.rows.filter((r) => r.ref || r.start || r.trailer).concat(add);
+      const cap = batchCap(B.dir);
+      if (B.rows.length > cap) { toast('Only the first ' + cap + ' loads were kept (the limit for one day).', true); B.rows = B.rows.slice(0, cap); }
+      const autoFill = $('#pFill', m.el).checked;
+      m.close();
+      if (autoFill) fillTimes();
+      renderRows();
+    };
+    setTimeout(() => $('#pTxt').focus(), 50);
+  }
+  async function submitBatch() {
+    const B = S.batch, err = $('#bErr');
+    readRows();
+    const f = B.f, miss = [];
+    if (!f.carrier_name) miss.push('company / carrier name');
+    if (!f.contact_name) miss.push('your name');
+    if ((f.phone || '').replace(/\D/g, '').length < 10) miss.push('phone');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email || '')) miss.push('email');
+    const rows = B.rows.filter((r) => r.ref || r.start);
+    if (!rows.length) miss.push('at least one load');
+    const noTime = rows.filter((r) => r.ref && !r.start).length, noRef = rows.filter((r) => !r.ref).length;
+    if (noTime) miss.push(noTime + ' load' + (noTime === 1 ? '' : 's') + ' without a time (try "Fill open times for me")');
+    if (noRef) miss.push(noRef + ' time' + (noRef === 1 ? '' : 's') + ' without a load number');
+    const badOut = B.dir === 'OUT' ? rows.filter((r) => r.ref && !/^8\d{8}$/.test(r.ref)).length : 0;
+    if (badOut) miss.push(badOut + ' order number' + (badOut === 1 ? '' : 's') + ' that are not 9 digits starting with 8');
+    const refs = rows.map((r) => r.ref.toUpperCase()); const dupe = refs.find((x, i) => x && refs.indexOf(x) !== i);
+    if (dupe) miss.push('load ' + dupe + ' is listed twice');
+    if (miss.length) { err.innerHTML = '<div class="note bad" style="margin-top:12px">Please fix: ' + esc(miss.join('; ')) + '.</div>'; err.scrollIntoView({ block: 'center' }); return; }
+    err.innerHTML = '';
+    busy(true, 'Booking ' + rows.length + ' load' + (rows.length === 1 ? '' : 's') + '…');
+    try {
+      const r = await rpc('appt_book_batch', { p: { direction: B.dir, site_id: S.cfg.site_id || 1, carrier_name: f.carrier_name, scac: f.scac, contact_name: f.contact_name, phone: f.phone, email: f.email,
+        trailer_type: BATCH_TRAILER, rows: rows.map((x) => ({ ref_no: x.ref, start: x.start, trailer_no: x.trailer })) } });
+      if (!r.ok) { err.innerHTML = '<div class="note bad" style="margin-top:12px">' + esc(r.message) + '</div>'; return; }
+      LS.set('profile', Object.assign(LS.get('profile', {}), { carrier_name: f.carrier_name, scac: f.scac, contact_name: f.contact_name, phone: f.phone, email: f.email, trailer_type: BATCH_TRAILER, last_dir: B.dir }));
+      const res = r.results || [];
+      res.filter((x) => x.ok).forEach((x) => rememberMine(x.appointment, x.token));
+      if (window.lwhTrack) window.lwhTrack('batch_book');
+      // keep only the loads that didn't book, so they can be fixed and tried again
+      const failed = new Set(res.filter((x) => !x.ok).map((x) => x.row - 1));
+      B.rows = rows.filter((_, i) => failed.has(i)).map((x) => Object.assign({}, x, { start: '' }));
+      if (!B.rows.length) B.rows = [newRow()];
+      B.results = res;
+      await batchLoad();
+      renderChrome();
+      $('#bRes').innerHTML = '<div class="card" id="bResCard"><div class="card-head"><h2>' + r.booked + ' booked' + (r.failed ? ' · ' + r.failed + ' not booked' : '') + '</h2></div><div class="card-body flush">' +
+        res.map((x) => '<div class="list-row"><div class="grow"><div class="t">' + (x.ok ? '✓ ' : '✕ ') + esc(x.ref_no) + (x.ok ? ' · ' + esc(fmtD(x.appointment.local_date)) + ' ' + fmtT(x.appointment.local_time) : '') + '</div>' +
+          '<div class="s">' + (x.ok ? 'Confirmation <b>' + esc(x.appointment.conf_no) + '</b> · emailed to ' + esc(f.email) : esc(x.message || 'Not booked')) + '</div></div>' +
+          (x.ok ? '<span class="st st-BOOKED">Booked</span>' : '<span class="st st-NO_SHOW">Not booked</span>') + '</div>').join('') + '</div>' +
+        (r.failed ? '<div class="card-body"><div class="note warn">The loads that didn\'t book are still in the list above. Pick new times and press Book all again.</div></div>' : '') + '</div>';
+      $('#bResCard').scrollIntoView({ block: 'start', behavior: 'smooth' });
+      toast(r.booked + ' load' + (r.booked === 1 ? '' : 's') + ' booked.' + (r.failed ? ' ' + r.failed + (r.failed === 1 ? ' needs' : ' need') + ' attention.' : ''), !!r.failed && !r.booked);
+    } catch (e) { err.innerHTML = '<div class="note bad" style="margin-top:12px">' + esc(e.message) + '</div>'; } finally { busy(false); }
   }
 
   function startBook(dir, resched) {
@@ -289,8 +492,10 @@
     if (!b) { // came from nav: choose direction first
       app().innerHTML = '<div class="page-head"><div><h1>Book an appointment</h1><p>Are you delivering to us or picking up?</p></div></div>' +
         '<div class="dir-pick"><button class="dir-btn" type="button" data-d="IN"><span class="tag">Delivering to us</span><b>Inbound</b><span>Drop off / unload</span></button>' +
-        '<button class="dir-btn out" type="button" data-d="OUT"><span class="tag">Picking up from us</span><b>Outbound</b><span>Pick up / load</span></button></div>' + lastLikeHtml();
+        '<button class="dir-btn out" type="button" data-d="OUT"><span class="tag">Picking up from us</span><b>Outbound</b><span>Pick up / load</span></button></div>' +
+        '<button type="button" class="batch-cta" id="goBatch2"><b>Booking several loads?</b><span>Book up to ' + batchMax() + ' loads for one day at once</span><i>›</i></button>' + lastLikeHtml();
       $$('.dir-btn').forEach((x) => x.onclick = () => startBook(x.dataset.d));
+      const gb = $('#goBatch2'); if (gb) gb.onclick = () => { S.batch = null; go('batch'); };
       const ll = $('#likeLast'); if (ll) ll.onclick = () => { const p = LS.get('profile', {}); startBook(p.last_dir || 'IN'); };
       return;
     }

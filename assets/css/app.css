@@ -486,6 +486,29 @@ button.tile.focus-on { outline: 3px solid var(--teal); outline-offset: -3px; }
 .ord-tbl .r { text-align: right; }
 .ord-tbl tr.tot td { border-bottom: 0; color: var(--ink-2); }
 
+/* ---------- v2.5.0 — book several loads ---------- */
+.batch-cta { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; width: 100%; text-align: left; background: #fff; border: 1px solid var(--line); border-left: 6px solid var(--teal); padding: 14px 18px; margin: -6px 0 20px; cursor: pointer; font: inherit; color: var(--ink); }
+.batch-cta b { font-family: var(--head); font-size: 18px; text-transform: uppercase; letter-spacing: .3px; }
+.batch-cta span { color: var(--ink-2); font-size: 14px; flex: 1; min-width: 200px; }
+.batch-cta i { font-style: normal; font-size: 26px; color: var(--accent); }
+.batch-cta:hover { background: var(--in-tint); }
+.b-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.b-head, .b-row { display: grid; grid-template-columns: 28px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 40px; gap: 8px; align-items: center; }
+.b-head { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--ink-2); padding: 0 0 4px; }
+.b-row { padding: 6px 0; border-top: 1px solid var(--line-2); }
+.b-row .input { padding: 9px 10px; }
+.b-n { font-family: var(--head); font-size: 16px; color: var(--muted); text-align: center; }
+.b-x { background: none; border: 1px solid var(--line); height: 40px; cursor: pointer; color: var(--muted); font-size: 16px; }
+.b-x:hover { color: #9E0E26; border-color: #9E0E26; }
+.b-chk { grid-column: 2 / -1; font-size: 13px; font-weight: 600; }
+.b-chk:empty { display: none; }
+.b-chk .good { color: var(--green); } .b-chk .warn { color: #8A5300; } .b-chk .bad { color: #9E0E26; }
+@media (max-width: 720px) {
+  .b-head { display: none; }
+  .b-row { grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr) 40px; grid-template-areas: "n ref ref x" "n time trl x" ". chk chk chk"; }
+  .b-n { grid-area: n; } .b-ref { grid-area: ref; } .b-time { grid-area: time; } .b-trl { grid-area: trl; } .b-x { grid-area: x; align-self: stretch; height: auto; } .b-chk { grid-area: chk; }
+}
+
 /* ---------- v2.3.0 — wide screens (LWH team screens on a PC monitor) ----------
    Only at 1280px and wider, so the phones on the floor (iPhone + Motorola) keep exactly the layout they have today.
    Pages use the full width; the Dock Board puts the week, counts and doors in a left column that stays in view

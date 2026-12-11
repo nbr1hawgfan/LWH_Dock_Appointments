@@ -55,6 +55,17 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - **Card colors by stage:** Booked = white · Checked in = yellow · At door = purple · Done = green with a check mark · Late (30+ min past, not checked in) = red outline. A legend sits under the tabs. In the single-lane view they also shrink so the loads still to work stay on screen.
 - **Doors now** panel: every dock door from Settings, showing the load **At door** (appt time, PO/SO/BOL, trailer #, carrier). Tap a door to open the load. Empty doors show OPEN. A door still holding a load from an earlier day turns amber, as a reminder to mark it Done. The panel collapses with a tap, and in the single-direction view it shows only that direction's doors.
 
+## Book several loads (v2.5.0)
+- Carrier page: **Booking several loads?** (home and Book). One day and one direction at a time, all 53' dry vans. Contact info once,
+  then a row per load: order # / PO, a time (only open times; a time used on one row drops off the others), trailer # if known.
+  **Paste a list** (straight from a spreadsheet column, with trailer # after it if they have it) and **Fill open times for me**.
+  Outbound rows show the open-orders check as they type.
+- Up to the location's daily limit per batch (20 at Hwy 45; a building set to 30 allows 30; never more than 40).
+- Server (`appt_book_batch`) books each load through every single-booking check and reports the ones it couldn't; those stay in the
+  list to fix. Each load gets its own confirmation email and change/cancel link; the team gets one push for the batch.
+- Open bookings per email: was a hard 25 (brokers were hitting it); now `appt_settings.max_open_per_email`, default 200.
+- SQL: `supabase/migrations/20261211_appt_batch_booking.sql`.
+
 ## Outbound open orders + staging sheets (v2.4.0)
 - Outbound bookings are checked against ArcBest's open-orders list (the "Orders Submitted Rolling" sheet uploaded in the CFMoto inventory app).
   As a carrier types the 801 number they see "found: 4 units going to St. Cloud, MN", a warning if it isn't on the list (they can still book,
