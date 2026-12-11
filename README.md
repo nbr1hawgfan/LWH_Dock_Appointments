@@ -55,6 +55,13 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - **Card colors by stage:** Booked = white · Checked in = yellow · At door = purple · Done = green with a check mark · Late (30+ min past, not checked in) = red outline. A legend sits under the tabs. In the single-lane view they also shrink so the loads still to work stay on screen.
 - **Doors now** panel: every dock door from Settings, showing the load **At door** (appt time, PO/SO/BOL, trailer #, carrier). Tap a door to open the load. Empty doors show OPEN. A door still holding a load from an earlier day turns amber, as a reminder to mark it Done. The panel collapses with a tap, and in the single-direction view it shows only that direction's doors.
 
+## Load summary (v2.7.0)
+- Board **Print load summary** (replaces the board's "Print staging sheets"): one quick-glance page for the day's inbound loads and
+  one for outbound, no write-in lines. Outbound: time, order #, carrier/trucking, trailer, ship-to (dealer, city/state/zip), the
+  units on the load (qty × model, item #, CA ONLY flags), unit count, door. Inbound: time, PO/SO, carrier, trailer, origin and
+  units from ArcBest's shipment upload. Cancelled and no-show loads are left off.
+- The detailed per-load staging sheet (serial write-ins, pulled/loaded) is still in each outbound load's window.
+
 ## Team batch booking + trucking company (v2.6.0)
 - **Book Several** in the team nav (admins): the same batch page on the LWH side. Carrier/broker is the only required contact field;
   email optional (confirmations go there if entered). **Override** allows full, blocked, short-notice and past-cutoff times and a

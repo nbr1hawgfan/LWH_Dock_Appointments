@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.6.0';
+  const VERSION = '2.7.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -939,7 +939,7 @@
     app().innerHTML = '<div class="board-ctrl"><button class="btn btn-ghost btn-sm" type="button" id="bPrev">‹</button><div class="date-lbl" id="bLbl">' + esc(fmtD(d, true)) + '</div>' +
       '<button class="btn btn-ghost btn-sm" type="button" id="bNext">›</button><button class="btn btn-ghost btn-sm" type="button" id="bToday">Today</button>' +
       '<input class="input" type="date" id="bDate" value="' + d + '" style="width:auto;padding:7px 10px">' +
-      '<span style="flex:1"></span><button class="btn btn-ghost btn-sm" type="button" id="bPrint">Print dock sheet</button><button class="btn btn-ghost btn-sm" type="button" id="bCheckin">Print check-in sheets</button><button class="btn btn-ghost btn-sm" type="button" id="bStage">Print staging sheets</button><button class="btn btn-ghost btn-sm" type="button" id="bWms">Email WMS list</button><label class="switch"><input type="checkbox" id="bCan" ' + (S.team.showCancelled ? 'checked' : '') + '> Show cancelled</label>' +
+      '<span style="flex:1"></span><button class="btn btn-ghost btn-sm" type="button" id="bPrint">Print dock sheet</button><button class="btn btn-ghost btn-sm" type="button" id="bCheckin">Print check-in sheets</button><button class="btn btn-ghost btn-sm" type="button" id="bStage">Print load summary</button><button class="btn btn-ghost btn-sm" type="button" id="bWms">Email WMS list</button><label class="switch"><input type="checkbox" id="bCan" ' + (S.team.showCancelled ? 'checked' : '') + '> Show cancelled</label>' +
       (canEdit() ? '<button class="btn btn-red btn-sm" type="button" id="bBook">+ Book</button>' : '') + '</div>' +
       '<div class="bd-side"><div class="week" id="week"></div><div class="tiles" id="tiles"></div><div id="doors"></div></div><div class="bd-main"><div class="ftabs" id="ftabs"></div><div class="st-legend"><span class="lg BOOKED">Booked</span><span class="lg ARRIVED">Checked in</span><span class="lg AT_DOOR">At door</span><span class="lg DONE">Done</span><span class="lg late">Late</span></div><div id="lanes"><div class="skel" style="height:300px"></div></div></div>';
     const move = (n) => { S.team.date = addDays(S.team.date, n); vBoard(); };
@@ -950,7 +950,7 @@
     const bb = $('#bBook'); if (bb) bb.onclick = () => teamBookModal({ date: S.team.date });
     $('#bWms').onclick = () => wmsModal(S.team.date);
     $('#bCheckin').onclick = () => printCheckinSheet(S.team.date, ((S.team.data && S.team.data.appointments) || []).filter((a) => a.local_date === S.team.date));
-    $('#bStage').onclick = () => printStagingSheets(S.team.date, ((S.team.data && S.team.data.appointments) || []).filter((a) => a.local_date === S.team.date && a.direction === 'OUT' && OPEN_ST.includes(a.status)));
+    $('#bStage').onclick = () => printLoadSummary(S.team.date, ((S.team.data && S.team.data.appointments) || []).filter((a) => a.local_date === S.team.date && !['CANCELLED', 'NO_SHOW'].includes(a.status)));
     $('#bPrint').onclick = () => printDockSheet(S.team.date, ((S.team.data && S.team.data.appointments) || []).filter((a) => a.local_date === S.team.date));
     await refreshBoard();
     S.team.timer = setInterval(() => { if (document.visibilityState === 'visible' && !$('#modalHost').innerHTML) refreshBoard(true); }, 30000);
@@ -1770,6 +1770,61 @@
       '<script>setTimeout(function(){window.print()},400)<\/script></body></html>';
     const w = window.open('', '_blank');
     if (!w) { toast('Allow pop-ups for this site to print the check-in sheets.', true); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  }
+
+  // v2.7.0 — load summary: one quick-glance page for the day's inbound and one for outbound (no write-in lines).
+  // Outbound rows carry the ship-to (dealer, city/state) and the items from ArcBest's open-orders list as a cross-check;
+  // inbound rows carry origin / model / qty from ArcBest's shipment upload. The per-load staging sheet stays in each load's window.
+  function printLoadSummary(d, appts) {
+    const all = (appts || []).slice().sort((x, y) => x.local_time.localeCompare(y.local_time));
+    if (!all.length) { toast('No loads this day.', true); return; }
+    const printed = esc(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+    const site = esc((S.team.data && S.team.data.settings && (S.team.data.settings.short_name || S.team.data.settings.site_name)) || '');
+    const st = (a) => (a.status === 'BOOKED' ? '' : '<div class="stt">' + esc(STATUS[a.status] || a.status) + '</div>');
+    const outRow = (a) => {
+      const o = a.order || { found: false };
+      const items = o.found ? (o.lines || []).map((l) => '<div class="it"><b>' + esc(l.qty) + '</b> × ' + esc(l.model || l.item) + ' <span class="sm">' + esc(l.item) + '</span>' + (/california/i.test(l.ship_to) ? ' <span class="ca">CA ONLY</span>' : '') + '</div>').join('') : '<span class="miss">Not on open-orders list — check the BOL</span>';
+      return '<tr><td class="tm">' + fmtT(a.local_time) + st(a) + '</td><td><b class="ref">' + esc(a.ref_no) + '</b><div class="sm">' + esc(carrierOf(a)) + (a.trailer_no ? ' · Trl ' + esc(a.trailer_no) : '') + '</div></td>' +
+        '<td>' + (o.found ? '<b>' + esc(o.dealer || '') + '</b><div class="sm">' + esc([o.city, o.state].filter(Boolean).join(', ')) + ' ' + esc(o.zip || '') + '</div>' : '') + '</td>' +
+        '<td>' + items + '</td><td class="c u">' + (o.found ? esc(o.units) : '') + '</td><td class="c dr">' + esc(a.door || '') + '</td></tr>';
+    };
+    const inRow = (a) => {
+      const sh = a.ship || [];
+      const units = sh.reduce((t, x) => t + (Number(x.qty) || 0), 0);
+      const items = sh.length ? sh.map((x) => '<div class="it"><b>' + esc(x.qty) + '</b> × ' + esc(x.model || '') + '</div>').join('') : '<span class="sm">No shipment info uploaded</span>';
+      const origin = [...new Set(sh.map((x) => x.origin).filter(Boolean))].join(', ');
+      return '<tr><td class="tm">' + fmtT(a.local_time) + st(a) + '</td><td><b class="ref">' + esc(a.ref_no) + '</b><div class="sm">' + esc(carrierOf(a)) + (a.trailer_no ? ' · Trl ' + esc(a.trailer_no) : '') + '</div></td>' +
+        '<td>' + esc(origin) + '</td><td>' + items + '</td><td class="c u">' + (units || '') + '</td><td class="c dr">' + esc(a.door || '') + '</td></tr>';
+    };
+    const sect = (dir) => {
+      const list = all.filter((a) => a.direction === dir);
+      if (!list.length) return '';
+      const isOut = dir === 'OUT';
+      const units = isOut ? list.reduce((t, a) => t + (a.order && a.order.found ? Number(a.order.units) || 0 : 0), 0) : list.reduce((t, a) => t + (a.ship || []).reduce((u, x) => u + (Number(x.qty) || 0), 0), 0);
+      return '<section class="pg ' + (isOut ? 'out' : 'in') + '"><table><colgroup>' + (isOut ? '<col style="width:9%"><col style="width:19%"><col style="width:23%"><col style="width:37%"><col style="width:6%"><col style="width:6%">'
+        : '<col style="width:9%"><col style="width:29%"><col style="width:17%"><col style="width:33%"><col style="width:6%"><col style="width:6%">') + '</colgroup><thead><tr><td colspan="6" class="hd">' +
+        '<div class="ban"><div><div class="t1">Logistics Warehouse · ArcBest' + (site ? ' · ' + site : '') + '</div><div class="t2">' + (isOut ? 'OUTBOUND' : 'INBOUND') + ' load summary</div></div>' +
+        '<div class="r"><div class="t3">' + esc(fmtD(d, true)) + '</div><div class="m2">' + list.length + ' load' + (list.length === 1 ? '' : 's') + (units ? ' · ' + units + ' units' : '') + ' · Printed ' + printed + '</div></div></div>' +
+        '</td></tr><tr><th>Appt</th><th>' + (isOut ? 'Order # / carrier' : 'PO / SO / carrier') + '</th><th>' + (isOut ? 'Ship to' : 'Origin') + '</th><th>Units on the load</th><th class="c">Qty</th><th class="c">Door</th></tr></thead><tbody>' +
+        list.map(isOut ? outRow : inRow).join('') + '</tbody></table></section>';
+    };
+    const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Load summary ' + d + '</title><style>' +
+      '@page{size:letter portrait;margin:0.35in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      '.pg{page-break-after:always;break-after:page}.pg:last-child{page-break-after:auto;break-after:auto}' +
+      'table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:11.5px}thead{display:table-header-group}tr{page-break-inside:avoid;break-inside:avoid}' +
+      'td.hd{border:0;padding:0 0 6px}.ban{display:flex;justify-content:space-between;align-items:flex-end;color:#fff;padding:8px 12px}.in .ban,.in th{background:#0D2E4A;border-color:#0D2E4A}.out .ban,.out th{background:#B4530A;border-color:#B4530A}' +
+      '.t1{font-size:9px;letter-spacing:1.5px;text-transform:uppercase;opacity:.9}.t2{font-size:22px;font-weight:bold;letter-spacing:.5px}.r{text-align:right}.t3{font-size:16px;font-weight:bold}.m2{font-size:10px;opacity:.95}' +
+      'th{color:#fff;text-align:left;padding:5px 6px;font-size:10px;text-transform:uppercase;letter-spacing:.3px;border:1px solid}' +
+      'tbody td{border:1px solid #999;padding:4px 6px;vertical-align:top;overflow:hidden;overflow-wrap:anywhere}tbody tr:nth-child(even) td{background:#F5F5F5}' +
+      '.tm{font-weight:bold;white-space:nowrap}.ref{font-size:12.5px;white-space:nowrap}.sm{font-size:9.5px;color:#444}.it{line-height:1.35}.c{text-align:center}.u{font-size:14px;font-weight:bold}.dr{font-size:16px;font-weight:bold}' +
+      '.stt{font-size:8.5px;font-weight:bold;text-transform:uppercase;color:#555;margin-top:2px}.ca{display:inline-block;background:#B4530A;color:#fff;font-size:8.5px;font-weight:bold;padding:0 4px}.miss{color:#8A5300;font-weight:bold;font-size:10.5px}' +
+      '.bar{position:sticky;top:0;background:#0D2E4A;color:#fff;padding:10px;text-align:center;font-family:Arial;z-index:2}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
+      '@media print{.bar{display:none}}@media screen{body{background:#ddd}.pg{background:#fff;width:8.5in;min-height:11in;margin:14px auto;padding:0.35in;box-shadow:0 2px 8px rgba(0,0,0,.2)}}' +
+      '</style></head><body><div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()">Close</button></div>' +
+      sect('IN') + sect('OUT') + '<script>setTimeout(function(){window.print()},400)<\/script></body></html>';
+    const w = window.open('', '_blank');
+    if (!w) { toast('Allow pop-ups for this site to print the load summary.', true); return; }
     w.document.open(); w.document.write(html); w.document.close();
   }
 
