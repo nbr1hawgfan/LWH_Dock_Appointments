@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.10.0';
+  const VERSION = '2.11.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -181,7 +181,7 @@
   function renderChrome() {
     const nav = $('#nav');
     const items = teamMode()
-      ? [['board', 'Dock Board'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['tbatch', 'Book Several'], ['search', 'Search'], ['blocks', 'Block Time'], ['settings', 'Settings'], ['tvopen', 'Dock TV ↗']]
+      ? [['board', 'Dock Board'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['tbatch', 'Book Several'], ['search', 'Search']].concat(LS.get('team_shared', null) === false ? [['people', 'Who\'s Booking']] : [], [['blocks', 'Block Time'], ['settings', 'Settings'], ['tvopen', 'Dock TV ↗']])
       : [['home', 'Home'], ['book', 'Book'], ['mine', 'My Appointments'], ['find', 'Find']];
     const links = teamMode() ? (S.team.links || LS.get('team_links', [])) : [];
     nav.innerHTML = items.map(([v, l]) => '<button type="button" data-v="' + v + '" class="' + (S.view === v || (v === 'book' && (S.view === 'details' || S.view === 'batch')) ? 'active' : '') + '">' + l + (v === 'mine' ? mineCount() : '') + '</button>').join('') +
@@ -215,7 +215,7 @@
     S.view = v;
     dirTheme('');
     // v2.3.0 — wide-screen layout for the LWH team screens (CSS only applies on screens 1280px and wider; phones unchanged)
-    document.body.classList.toggle('team-wide', teamMode() && ['board', 'tbook', 'tbatch', 'calendar', 'shipments', 'search', 'blocks', 'settings'].includes(v));
+    document.body.classList.toggle('team-wide', teamMode() && ['board', 'tbook', 'tbatch', 'calendar', 'shipments', 'search', 'people', 'blocks', 'settings'].includes(v));
     document.body.classList.toggle('view-board', teamMode() && (v === 'board' || v === 'tbook'));
     usageScreen(v);
     clearInterval(S.team.timer); S.team.timer = null;
@@ -226,7 +226,7 @@
     history.replaceState(null, '', u.pathname + u.search);
     renderChrome();
     window.scrollTo(0, 0);
-    const R = { home: vHome, book: vBook, details: vDetails, done: vDone, mine: vMine, find: vFind, manage: vManage, login: vLogin, batch: vBatch, tbatch: vBatch, board: vBoard, calendar: vCalendar, shipments: vShipments, tbook: () => teamBookModal({}), search: vSearch, blocks: vBlocks, settings: vSettings, tv: vTV }[v];
+    const R = { home: vHome, book: vBook, details: vDetails, done: vDone, mine: vMine, find: vFind, manage: vManage, login: vLogin, batch: vBatch, tbatch: vBatch, board: vBoard, calendar: vCalendar, shipments: vShipments, tbook: () => teamBookModal({}), search: vSearch, people: vPeople, blocks: vBlocks, settings: vSettings, tv: vTV }[v];
     if (v === 'tbook') { S.view = 'board'; renderChrome(); vBoard(); teamBookModal({}); return; }
     (R || vHome)();
   }
@@ -1004,7 +1004,7 @@
   }
   async function teamLogout() {
     try { await rpc('appt_admin_logout', { p_token: S.team.token }); } catch (e) { /* ignore */ }
-    S.team.token = null; LS.del('team_token'); LS.del('team_name'); LS.del('team_role');
+    S.team.token = null; LS.del('team_token'); LS.del('team_name'); LS.del('team_role'); LS.del('team_shared');
     go('home');
   }
   const SITE_ARG = ['appt_admin_board', 'appt_admin_save_settings', 'appt_admin_send_wms'];
@@ -1054,6 +1054,7 @@
       const r = await trpc('appt_admin_board', { p_from: ws, p_to: addDays(ws, 6) });
       if (!r.ok) { toast(r.message, true); return; }
       S.team.data = r; S.team.role = r.me.role; LS.set('team_role', r.me.role);
+      if (LS.get('team_shared', null) !== !!r.me.shared) { LS.set('team_shared', !!r.me.shared); renderChrome(); }   // shared logins (ArcBest) don't get Who's Booking
       setTeamLinks(r.settings && r.settings.team_links); setTeamSites(r.sites, r.site_id);
       renderBoard();
     } catch (e) { if (!quiet && e.message !== 'signed_out') $('#lanes').innerHTML = '<div class="note bad">' + esc(e.message) + '</div>'; }
@@ -2249,9 +2250,43 @@
       box.innerHTML = (r.items || []).length ? r.items.map((x) => '<div class="list-row"><div class="grow"><div class="t">' + esc(x.ref_no || 'No order / PO #') + (x.carrier_name ? ' · ' + esc(x.carrier_name) : '') + '</div>' +
         '<div class="s"><b>' + esc(x.message || x.code || 'Refused') + '</b></div>' +
         '<div class="s">' + esc(fmtStamp(x.at)) + ' · ' + esc(ACT[x.action] || x.action) + ' by ' + esc(x.who || 'unknown') + (x.source === 'team' ? ' (team)' : ' (carrier page)') +
-        (x.direction ? ' · ' + esc(DIRNAME[x.direction] || x.direction) : '') + (x.want_date ? ' · wanted ' + esc(fmtD(x.want_date)) + ' ' + fmtT(x.want_time) : '') + (x.override ? ' · Override was ticked' : '') + '</div></div></div>').join('')
+        (x.direction ? ' · ' + esc(DIRNAME[x.direction] || x.direction) : '') + (x.want_date ? ' · wanted ' + esc(fmtD(x.want_date)) + ' ' + fmtT(x.want_time) : '') + (x.override ? ' · Override was ticked' : '') + '</div>' + reachHtml(x.contact && x.contact !== x.who ? x.contact : '', x.email, x.phone) + '</div></div>').join('')
         : '<div class="empty">No refused bookings.</div>';
     } catch (e) { const box = $('#refList'); if (box) box.innerHTML = '<div class="empty">Could not load this list.</div>'; }
+  }
+
+  const mailLink = (e) => '<a href="mailto:' + esc(e) + '">' + esc(e) + '</a>';
+  const reachHtml = (name, email, phone) => { const p = [name ? esc(name) : '', phone ? telLink(phone) : '', email ? mailLink(email) : ''].filter(Boolean); return p.length ? '<div class="s">' + p.join(' · ') + '</div>' : ''; };
+
+  // v2.11.0 — Who's Booking: one line per person, how to reach them, and whether they are running into trouble
+  async function vPeople() {
+    const days = S.team.peopleDays || 30;
+    app().innerHTML = '<div class="page-head"><div><h1>Who\'s booking</h1><p>Everyone who booked or tried to, and how to reach them. Tap a person to see their latest loads.</p></div>' +
+      '<div class="seg" id="ppDays">' + [7, 30, 90].map((n) => '<button type="button" data-n="' + n + '" class="' + (n === days ? 'on' : '') + '">' + n + ' days</button>').join('') + '</div></div>' +
+      '<div class="card"><div class="card-body flush" id="ppList"><div class="skel" style="height:60px"></div></div></div>' +
+      '<p class="hint">Names come from what people type when they book. Anything booked with the shared ArcBest login is listed under the contact name on the booking.</p>';
+    $$('#ppDays button').forEach((b) => b.onclick = () => { S.team.peopleDays = Number(b.dataset.n); vPeople(); });
+    let r;
+    try { r = await trpc('appt_admin_people', { p_days: days }); } catch (e) { const l = $('#ppList'); if (l) l.innerHTML = '<div class="empty">Could not load this list.</div>'; return; }
+    const box = $('#ppList'); if (!box) return;
+    if (!r.ok) { box.innerHTML = '<div class="empty">' + esc(r.message) + '</div>'; return; }
+    const P = r.people || [], n = (v, one, many) => v + ' ' + (v === 1 ? one : many || one + 's');
+    box.innerHTML = P.length ? P.map((p, i) => '<div class="pp"><button type="button" class="list-row pp-row" data-i="' + i + '" aria-expanded="false"><div class="grow"><div class="t">' + esc(p.name || (p.emails[0] ? 'No name given' : 'Unknown')) +
+        (p.refused ? ' <span class="st st-NO_SHOW">' + p.refused + ' refused</span>' : '') + '</div>' +
+        '<div class="s">' + [n(p.booked, 'booking'), p.n_in && p.n_out ? p.n_in + ' in / ' + p.n_out + ' out' : p.n_in ? 'inbound' : p.n_out ? 'outbound' : '', p.upcoming ? p.upcoming + ' coming up' : '', p.moved ? p.moved + ' moved' : '', p.cancelled ? p.cancelled + ' cancelled' : '',
+          p.last_at ? 'last booked ' + fmtStamp(p.last_at) : ''].filter(Boolean).map(esc).join(' · ') + '</div></div><span class="hint">▾</span></button>' +
+        '<div class="pp-reach">' + p.phones.map(telLink).concat(p.emails.map(mailLink)).join(' · ') + (p.phones.length || p.emails.length ? '' : '<span class="hint">No phone or email on file</span>') + '</div>' +
+        '<div class="pp-more" hidden></div></div>').join('') : '<div class="empty">No bookings in this time.</div>';
+    $$('#ppList .pp-row').forEach((b) => b.onclick = () => {
+      const p = P[Number(b.dataset.i)], m = $('.pp-more', b.parentElement), open = m.hidden;
+      m.hidden = !open; b.setAttribute('aria-expanded', String(open));
+      if (!open || m.dataset.done) return; m.dataset.done = '1';
+      const how = [p.via_carrier ? n(p.via_carrier, 'booking') + ' on the carrier page' : '', p.booked - p.via_carrier ? n(p.booked - p.via_carrier, 'booking') + ' with the ' + p.logins.join(', ') + ' login' : ''].filter(Boolean).join(', ');
+      m.innerHTML = (how ? '<div class="hint">' + esc(how) + '</div>' : '') +
+        (p.last_refusal ? '<div class="note bad" style="margin:8px 0">Last refused ' + esc(fmtStamp(p.last_refusal.at)) + (p.last_refusal.ref_no ? ' on ' + esc(p.last_refusal.ref_no) : '') + ': <b>' + esc(p.last_refusal.message || '') + '</b></div>' : '') +
+        (p.recent || []).map((a) => '<button type="button" class="pp-load" data-c="' + esc(a.conf_no) + '"><b>' + esc(a.ref_no) + '</b> · ' + esc(DIRNAME[a.direction]) + ' · ' + esc(fmtD(a.date)) + ' ' + fmtT(a.time) + ' <span class="st st-' + a.status + '">' + STATUS[a.status] + '</span></button>').join('');
+      $$('.pp-load', m).forEach((x) => x.onclick = () => openTeamLoad(x.dataset.c));
+    });
   }
 
   async function vBlocks() {
@@ -2463,7 +2498,7 @@
     if (q.get('c') && q.get('k')) return openManage(q.get('c'), q.get('k'));
     if (q.get('c')) { const m = LS.get('mine', []).find((x) => x.c === q.get('c').toUpperCase()); if (m) return openManage(m.c, m.k); }
     const v = q.get('view');
-    if (teamMode()) return go(['board', 'calendar', 'shipments', 'search', 'blocks', 'settings', 'tv'].includes(v) ? v : 'board');
+    if (teamMode()) return go(['board', 'calendar', 'shipments', 'search', 'people', 'blocks', 'settings', 'tv'].includes(v) ? v : 'board');
     if (v === 'tv') S.afterLogin = 'tv';
     if (v === 'board' || v === 'team' || v === 'tv') return go('login');
     go(['book', 'mine', 'find'].includes(v) ? v : 'home');

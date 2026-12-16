@@ -563,3 +563,13 @@ body[data-dir="OUT"] .slot.on { background: var(--out); border-color: var(--out)
 .refusal .btn-row:empty { display: none; }
 .refusal-help { margin-top: 10px; }
 select.input option:disabled { color: #9A9A9A; }
+
+/* v2.11.0 — Who's Booking */
+.pp { border-bottom: 1px solid var(--line-2); }
+.pp:last-child { border-bottom: 0; }
+.pp-row { width: 100%; background: none; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; padding-bottom: 4px; }
+.pp-row:hover { background: #FAFAFA; }
+.pp-reach { padding: 0 16px 12px; font-size: 14px; overflow-wrap: anywhere; }
+.pp-more { padding: 0 16px 14px; }
+.pp-load { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid var(--line); padding: 9px 12px; margin-top: 6px; font: inherit; font-size: 14px; cursor: pointer; }
+.pp-load:hover { background: var(--in-tint); }

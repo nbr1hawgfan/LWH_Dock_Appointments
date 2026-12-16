@@ -83,6 +83,12 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - Open bookings per email: was a hard 25 (brokers were hitting it); now `appt_settings.max_open_per_email` (300 since v2.6.0).
 - SQL: `supabase/migrations/20261211_appt_batch_booking.sql`.
 
+## Who's Booking (v2.11.0)
+- Team tab listing each person who booked (or was refused) in the last 7 / 30 / 90 days: phone, email, counts, last refusal and latest loads.
+- `appt_admins.shared` marks a login several people use (ArcBest). Its bookings are credited to the contact name typed on the booking, and it can't open this tab.
+  Give someone their own team login and their bookings are credited to that login.
+- SQL: `supabase/migrations/20261216c_appt_people.sql`.
+
 ## Easier booking (v2.10.0)
 - **Team Book and Reschedule time lists** start on the next open time; full, blocked and past times are grayed out (Override opens full and blocked ones).
   The list re-checks every minute while the window is open: if the picked time is taken or passes, it is cleared and the next open time is offered.
