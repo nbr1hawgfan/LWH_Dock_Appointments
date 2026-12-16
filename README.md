@@ -83,6 +83,12 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - Open bookings per email: was a hard 25 (brokers were hitting it); now `appt_settings.max_open_per_email` (300 since v2.6.0).
 - SQL: `supabase/migrations/20261211_appt_batch_booking.sql`.
 
+## Refused bookings log (v2.9.0)
+- Every booking, Book Several row, reschedule or edit the server refuses is recorded in `appt_refusals` (who, order/PO, time wanted, exact message; kept 90 days).
+  The team sees the last 7 days on **Search**. Missing-field messages caught on the form itself never reach the server, so they aren't listed.
+- The booking logic now lives in the `*_core` functions; the public names are thin wrappers that add the log. **Change booking rules in the `*_core` functions.**
+- SQL: `supabase/migrations/20261216b_appt_refusal_log.sql`.
+
 ## Outbound open orders + staging sheets (v2.4.0)
 - Outbound bookings are checked against ArcBest's open-orders list (the "Orders Submitted Rolling" sheet uploaded in the CFMoto inventory app).
   As a carrier types the 801 number they see "found: 4 units going to St. Cloud, MN", nothing if it isn't on the list

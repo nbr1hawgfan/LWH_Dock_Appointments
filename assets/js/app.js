@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.8.0';
+  const VERSION = '2.9.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -2069,7 +2069,9 @@
 
   function vSearch() {
     app().innerHTML = '<div class="page-head"><div><h1>Search</h1><p>Confirmation #, PO/BOL, carrier, SCAC, email or trailer #.</p></div></div>' +
-      '<input class="input big" id="sq" placeholder="Search…" autocomplete="off" style="margin-bottom:14px"><div class="card"><div class="card-body flush" id="sres"><div class="empty">Type at least 2 characters.</div></div></div>';
+      '<input class="input big" id="sq" placeholder="Search…" autocomplete="off" style="margin-bottom:14px"><div class="card"><div class="card-body flush" id="sres"><div class="empty">Type at least 2 characters.</div></div></div>' +
+      '<div class="card"><div class="card-head"><h2>Refused bookings · last 7 days</h2></div><div class="card-body flush" id="refList"><div class="skel" style="height:50px"></div></div></div>';
+    loadRefusals();
     let t;
     $('#sq').oninput = (e) => { clearTimeout(t); t = setTimeout(async () => {
       try {
@@ -2082,6 +2084,21 @@
       } catch (er) { /* handled */ }
     }, 250); };
     $('#sq').focus();
+  }
+
+  // v2.9.0 — every booking, reschedule or change the server turned down, with the exact message the person saw
+  async function loadRefusals() {
+    try {
+      const r = await trpc('appt_admin_refusals', { p_days: 7 }), box = $('#refList');
+      if (!box) return;
+      if (!r.ok) { box.innerHTML = '<div class="empty">' + esc(r.message) + '</div>'; return; }
+      const ACT = { book: 'Book', 'book several': 'Book Several', reschedule: 'Reschedule', change: 'Edit' };
+      box.innerHTML = (r.items || []).length ? r.items.map((x) => '<div class="list-row"><div class="grow"><div class="t">' + esc(x.ref_no || 'No order / PO #') + (x.carrier_name ? ' · ' + esc(x.carrier_name) : '') + '</div>' +
+        '<div class="s"><b>' + esc(x.message || x.code || 'Refused') + '</b></div>' +
+        '<div class="s">' + esc(fmtStamp(x.at)) + ' · ' + esc(ACT[x.action] || x.action) + ' by ' + esc(x.who || 'unknown') + (x.source === 'team' ? ' (team)' : ' (carrier page)') +
+        (x.direction ? ' · ' + esc(DIRNAME[x.direction] || x.direction) : '') + (x.want_date ? ' · wanted ' + esc(fmtD(x.want_date)) + ' ' + fmtT(x.want_time) : '') + (x.override ? ' · Override was ticked' : '') + '</div></div></div>').join('')
+        : '<div class="empty">No refused bookings.</div>';
+    } catch (e) { const box = $('#refList'); if (box) box.innerHTML = '<div class="empty">Could not load this list.</div>'; }
   }
 
   async function vBlocks() {
