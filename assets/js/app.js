@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.9.0';
+  const VERSION = '2.10.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -322,6 +322,10 @@
     $('#bGo').onclick = submitBatch;
     await batchLoad();
   }
+  // Book Several, already filled in from a booking or the team Book form
+  function batchFrom(dir, date, i, team) {
+    return { team, force: false, dir, date: date || null, days: [], rows: [], results: null, f: { carrier_name: i.carrier_name || '', scac: i.scac || '', contact_name: i.contact_name || '', phone: i.phone || '', email: i.email || '' } };
+  }
   function newRow() { return { ref: '', start: '', trailer: '', carrier: '', chk: null }; }
   async function batchLoad() {
     const B = S.batch;
@@ -487,9 +491,12 @@
       $('#bRes').innerHTML = '<div class="card" id="bResCard"><div class="card-head"><h2>' + r.booked + ' booked' + (r.failed ? ' · ' + r.failed + ' not booked' : '') + '</h2></div><div class="card-body flush">' +
         res.map((x) => '<div class="list-row"><div class="grow"><div class="t">' + (x.ok ? '✓ ' : '✕ ') + esc(x.ref_no) + (x.ok ? ' · ' + esc(fmtD(x.appointment.local_date)) + ' ' + fmtT(x.appointment.local_time) : '') + '</div>' +
           '<div class="s">' + (x.ok ? 'Confirmation <b>' + esc(x.appointment.conf_no) + '</b>' + (f.email ? ' · emailed to ' + esc(f.email) : '') + (x.override ? ' · override: ' + esc(x.override) : '') : esc(x.message || 'Not booked')) + '</div></div>' +
-          (x.ok ? '<span class="st st-BOOKED">Booked</span>' : '<span class="st st-NO_SHOW">Not booked</span>') + '</div>').join('') + '</div>' +
-        (r.failed ? '<div class="card-body"><div class="note warn">The loads that didn\'t book are still in the list above. Pick new times and press Book all again.' + (T ? ' Tick Override to book a full or short-notice time anyway.' : '') + '</div></div>' : '') +
+          (x.ok ? '<span class="st st-BOOKED">Booked</span>' : DUP_ERR.includes(x.error) ? '<button type="button" class="btn btn-sm btn-ghost" data-ox="' + esc(confIn(x.message)) + '" data-ref="' + esc(x.ref_no) + '">Open existing</button>' : '<span class="st st-NO_SHOW">Not booked</span>') + '</div>').join('') + '</div>' +
+        (r.failed ? '<div class="card-body"><div class="note warn">The loads that didn\'t book are still in the list above. Pick new times and press Book all again.' + (T ? ' Tick Override to book a full or short-notice time anyway.' : '') +
+          (res.some((x) => !x.ok && TIME_ERR.includes(x.error)) ? '<div style="margin-top:10px"><button type="button" class="btn btn-sm btn-black" id="bRefill">Fill open times for me</button></div>' : '') + '</div></div>' : '') +
         (T && r.booked ? '<div class="card-body"><button class="btn btn-black" type="button" id="bToBoard">Open the Dock Board</button></div>' : '') + '</div>';
+      $$('#bRes [data-ox]').forEach((x) => x.onclick = () => (T ? openTeamLoad(x.dataset.ox, x.dataset.ref) : openExisting(x.dataset.ox, x.dataset.ref, f.email)));
+      const rf = $('#bRefill'); if (rf) rf.onclick = () => { readRows(); fillTimes(); renderRows(); $('#bRows').scrollIntoView({ block: 'center', behavior: 'smooth' }); };
       const tb = $('#bToBoard'); if (tb) tb.onclick = () => { const ok1 = res.find((x) => x.ok); if (ok1) S.team.date = ok1.appointment.local_date; go('board'); };
       $('#bResCard').scrollIntoView({ block: 'start', behavior: 'smooth' });
       toast(r.booked + ' load' + (r.booked === 1 ? '' : 's') + ' booked.' + (r.failed ? ' ' + r.failed + (r.failed === 1 ? ' needs' : ' need') + ' attention.' : ''), !!r.failed && !r.booked);
@@ -670,6 +677,7 @@
         box.innerHTML = r.dup ? '<div class="note bad">' + esc(r.dup_message) + '</div>'
           : r.found ? '<div class="note good">✓ Order ' + esc(r.ref) + ' found: <b>' + esc(r.units) + ' unit' + (Number(r.units) === 1 ? '' : 's') + '</b> going to <b>' + esc([r.city, r.state].filter(Boolean).join(', ')) + '</b>.</div>'
           : '<div class="note warn">We don\'t see order ' + esc(r.ref) + ' on ArcBest\'s open order list yet. Please double-check the number. If it\'s right, you can still book.</div>';
+        if (r.dup) { const bx = document.createElement('button'); bx.type = 'button'; bx.className = 'btn btn-sm btn-black'; bx.style.marginTop = '8px'; bx.textContent = 'Open the existing booking'; bx.onclick = () => openExisting(confIn(r.dup_message), r.ref, readForm().email); $('.note', box).append(document.createElement('br'), bx); }
       } catch (e) { box.innerHTML = ''; }
     }, 350);
   }
@@ -682,6 +690,68 @@
     $$('#fDet [name]').forEach((i) => { o[i.name] = i.value.trim(); });
     const on = $('#trl .chip.on'); o.trailer_type = on ? on.dataset.t : '';
     return o;
+  }
+  // ---------- v2.10.0 — every refusal comes with a next step ----------
+  const HELP_PHONE = '479-651-0823';
+  const TIME_ERR = ['full', 'blocked', 'too_soon', 'past', 'cutoff', 'day_full', 'break', 'bad_time', 'closed', 'outside_hours', 'too_far'];
+  const DUP_ERR = ['dup_order', 'duplicate_ref'];
+  const confIn = (msg) => { const m = /confirmation (LW[A-Z0-9]+)/i.exec(msg || ''); return m ? m[1].toUpperCase() : ''; };
+  // the next time that can really be booked at or after `after` (ISO); falls back to the first one in the window
+  async function nextOpen(dir, after, o) {
+    o = o || {};
+    const today = ctNow().date, ad = after ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(after)) : today;
+    const from = ad > today ? ad : today, t0 = after ? Date.parse(after) : 0;
+    const get = async (d) => {
+      const r = await rpc('appt_availability', Object.assign({ p_dir: dir, p_from: d, p_days: 15, p_exclude_conf: o.conf || null, p_site: o.team ? teamSite() : (S.cfg.site_id || 1) }, o.team ? { p_admin_token: S.team.token } : {}));
+      const out = [];
+      ((r && r.ok && r.days) || []).forEach((x) => { if (x.open && bookable(x) > 0) x.slots.forEach((s) => { if (s.ok) out.push({ start: s.start, t: s.t, date: x.date }); }); });
+      return out;
+    };
+    const a = await get(from);
+    return a.find((x) => Date.parse(x.start) >= t0) || (from > today ? (await get(today))[0] : a[0]) || null;
+  }
+  const slotTxt = (x) => esc(fmtD(x.date)) + ' at ' + fmtT(x.t);
+  // shows the message in `box` with buttons that fit it. h: { dir, after, conf, team, use(slot), times(), open(conf) }
+  async function refusal(box, r, h) {
+    if (!box) return;
+    const time = TIME_ERR.includes(r.error), dup = DUP_ERR.includes(r.error) && h.open;
+    box.innerHTML = '<div class="note bad refusal"><div>' + linkPhones(r.message || 'That could not be booked.') + '</div><div class="btn-row"></div></div>';
+    const row = $('.btn-row', box), btn = (txt, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm ' + cls; b.innerHTML = txt; b.onclick = fn; row.appendChild(b); };
+    const help = () => { const s = document.createElement('div'); s.className = 'refusal-help'; s.innerHTML = 'Need a hand? Call ' + linkPhones(HELP_PHONE) + '.'; row.after(s); };
+    box.scrollIntoView({ block: 'center' });
+    if (dup) btn('Open the existing booking', 'btn-black', () => h.open(confIn(r.message)));
+    if (time) {
+      let n = null;
+      try { n = await nextOpen(h.dir, h.after, { team: h.team, conf: h.conf }); } catch (e) { /* the other buttons still work */ }
+      if (!row.isConnected) return;
+      if (n) btn('Use next open time: ' + slotTxt(n), 'btn-black', () => h.use(n));
+      if (h.times) btn('See all times', 'btn-ghost', h.times);
+    }
+    if (!h.team) help();
+  }
+  // a carrier's "already booked" load: open it if it is on this device or was booked with the same email, otherwise the Find page
+  async function openExisting(conf, ref, email) {
+    const norm = (x) => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const mine = LS.get('mine', []).filter((x) => (conf ? x.c === conf : norm(x.ref) === norm(ref))).pop();
+    if (mine) return openManage(mine.c, mine.k);
+    if (conf && email) {
+      busy(true, 'Opening it…');
+      try {
+        const r = await rpc('appt_get', { p_conf: conf, p_key: email });
+        if (r.ok) { rememberMine(r.appointment, r.token); S.manage = r; go('manage'); return; }
+      } catch (e) { /* fall through to Find */ } finally { busy(false); }
+    }
+    modal('Booked by someone else', '<p>This load was booked from another device or with a different email, so it can\'t be opened here.</p><p style="margin-top:10px">To change it, use the link in that confirmation email, or call ' + linkPhones(HELP_PHONE) + '.</p>' ,
+      '<button class="btn btn-ghost" type="button" id="oxF">Find by confirmation #</button><button class="btn btn-black" type="button" id="oxC">OK</button>');
+    $('#oxC').onclick = closeModal; $('#oxF').onclick = () => { closeModal(); go('find'); };
+  }
+  async function openTeamLoad(conf, ref) {
+    try {
+      const r = await trpc('appt_admin_search', { p_q: conf || ref });
+      const list = r.items || [], a = list.find((x) => conf ? x.conf_no === conf : ['BOOKED', 'ARRIVED', 'AT_DOOR'].includes(x.status)) || list[0];
+      if (!a) { toast('Could not find that load. Try Search.', true); return; }
+      S.team.search = list; apptModal(a.id);
+    } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); }
   }
   async function submitBooking() {
     const b = S.book, f = readForm(), err = $('#detErr');
@@ -700,9 +770,10 @@
     try {
       const r = await rpc('appt_book', { p: Object.assign({}, f, { direction: b.dir, start: b.slot.start, site_id: S.cfg.site_id || 1 }) });
       if (!r.ok) {
-        if (['full', 'blocked', 'too_soon', 'past'].includes(r.error)) {
-          toast(r.message, true); b.form = f; b.slot = null; b.days = []; go('book', { keep: true });
-        } else err.innerHTML = '<div class="note bad" style="margin-bottom:12px">' + esc(r.message) + '</div>';
+        refusal(err, r, { dir: b.dir, after: b.slot.start,
+          use: (n) => { b.form = readForm(); b.slot = n; b.date = n.date; b.days = []; vDetails(); toast('Time changed to ' + fmtD(n.date) + ' ' + fmtT(n.t) + '. Press Book appointment to finish.'); window.scrollTo(0, 0); },
+          times: () => { b.form = readForm(); b.slot = null; b.days = []; go('book', { keep: true }); },
+          open: (c) => openExisting(c, f.ref_no, f.email) });
         return;
       }
       if (remember) LS.set('profile', { carrier_name: f.carrier_name, scac: f.scac, contact_name: f.contact_name, phone: f.phone, email: f.email, trailer_type: f.trailer_type, last_dir: b.dir });
@@ -729,10 +800,12 @@
     if (!L) return go('home');
     const a = L.appointment;
     dirTheme(a.direction);
+    const several = !L.resched && a.trailer_type === BATCH_TRAILER;   // v2.10.0 — Book Several is 53' dry vans only
     app().innerHTML = stepsHtml(3) + '<div class="confirm"><div class="check">✓</div><h2>' + (L.resched ? 'Appointment moved' : 'You\'re booked') + '</h2>' +
       '<div class="hint">Confirmation number</div><div class="conf-no">' + esc(a.conf_no) + '</div>' +
       '<div class="when">' + DIRNAME[a.direction] + ' · ' + esc(fmtD(a.local_date, true)) + ' at ' + fmtT(a.local_time) + '</div>' +
       '<div class="hint" style="margin-top:6px">A confirmation was sent to <b>' + esc(a.email) + '</b>. Use the link in it to reschedule or cancel.</div>' +
+      (several ? '<button type="button" class="batch-cta" id="moreLoads" style="margin:18px 0 4px"><b>Have more loads?</b><span>Book them all at once. Your info is already filled in.</span><i>›</i></button>' : '') +
       apptDetailsHtml(a) +
       '<div class="note" style="text-align:left;margin-top:16px"><b>When you arrive:</b> ' + linkPhones(S.cfg.instructions) + '</div>' +
       '<div style="text-align:left;margin-top:14px">' + entryPhoto() + mapEmbed(220) + '</div>' +
@@ -743,6 +816,7 @@
     $('#ics').onclick = () => downloadIcs(a);
     $('#notif').onclick = () => enablePush('carrier', a.conf_no, L.token);
     $('#another').onclick = () => startBook(a.direction);
+    const ml = $('#moreLoads'); if (ml) ml.onclick = () => { S.batch = batchFrom(a.direction, a.local_date, a, false); if (window.lwhTrack) window.lwhTrack('more_loads'); go('batch'); };
     $('#manage').onclick = () => openManage(a.conf_no, L.token);
   }
 
@@ -835,6 +909,12 @@
     const nt = $('#mNot'); if (nt) nt.onclick = () => enablePush('carrier', a.conf_no, M.token);
   }
   function confirmCancel(a, token) {
+    const m = modal('Just need a different time?', '<p>You can move <b>' + esc(a.conf_no) + '</b> (' + esc(fmtD(a.local_date)) + ' at ' + fmtT(a.local_time) + ') to another day or time. You keep the same confirmation number and don\'t have to enter anything again.</p>',
+      '<button class="btn btn-ghost" type="button" id="cNo" style="color:#9E0E26">No, cancel it</button><button class="btn btn-red" type="button" id="cMove">Pick a new time</button>');
+    $('#cMove', m.el).onclick = () => { m.close(); if (window.lwhTrack) window.lwhTrack('cancel_to_move'); startBook(a.direction, { c: a.conf_no, k: token }); };
+    $('#cNo', m.el).onclick = () => cancelFinal(a, token);
+  }
+  function cancelFinal(a, token) {
     const m = modal('Cancel appointment?', '<p>Cancel <b>' + esc(a.conf_no) + '</b> on ' + esc(fmtD(a.local_date)) + ' at ' + fmtT(a.local_time) + '?</p>' +
       '<div class="field" style="margin-top:12px"><label>Reason (optional)</label><input class="input" id="cReason" maxlength="200" placeholder="Load not ready, truck issue…"></div>',
     '<button class="btn btn-ghost" type="button" id="cKeep">Keep it</button><button class="btn btn-red" type="button" id="cGo">Yes, cancel</button>');
@@ -854,7 +934,13 @@
     busy(true, 'Moving your appointment…');
     try {
       const r = await rpc('appt_reschedule', { p_conf: b.resched.c, p_key: b.resched.k, p_start: b.slot.start });
-      if (!r.ok) { toast(r.message, true); if (['full', 'blocked', 'too_soon'].includes(r.error)) { b.days = []; b.slot = null; vBook(); } return; }
+      if (!r.ok) {
+        const was = b.slot.start; b.days = []; b.slot = null;
+        await vBook();
+        const box = document.createElement('div'); box.style.marginBottom = '14px'; $('.page-head').after(box);
+        refusal(box, r, { dir: b.dir, after: was, conf: b.resched.c, use: (n) => { b.slot = n; b.date = n.date; box.remove(); renderDays(); renderSlots(); } });
+        return;
+      }
       rememberMine(r.appointment, r.token);
       S.lastBooked = { appointment: r.appointment, token: r.token, resched: true };
       S.book = null; go('done');
@@ -1213,7 +1299,12 @@
       if (p.status === 'DONE' && ph.photos.length < PHOTO_MIN &&
           !confirm('This load has ' + ph.photos.length + ' photo' + (ph.photos.length === 1 ? '' : 's') + '. Inbound and outbound loads need at least ' + PHOTO_MIN + '.\n\nMark it done anyway?')) return;
       if (p.status === 'AT_DOOR' && !p.door) { toast('Pick a dock door first.', true); $('#mDoor').focus(); return; }
-      if (p.status === 'CANCELLED') { const why = prompt('Cancel this load?\n\nReason (the carrier will see this):', 'Cancelled by LWH'); if (why === null) return; p.reason = why; }
+      if (p.status === 'CANCELLED') {
+        const ans = await teamCancelAsk(a);
+        if (ans === 'move') { teamMoveModal(a); return; }
+        if (ans === null) { apptModal(a.id); return; }
+        p.reason = ans.reason;
+      }
       busy(true, 'Saving…');
       try {
         const r = await trpc('appt_admin_update', { p_id: a.id, p });
@@ -1268,27 +1359,83 @@
     };
   }
 
-  async function slotSelect(dir, date, cur, excludeConf) {
-    const r = await rpc('appt_availability', { p_dir: dir, p_from: date, p_days: 1, p_exclude_conf: excludeConf || null, p_admin_token: S.team.token, p_site: teamSite() });
-    const d = r.days && r.days[0];
-    if (!d || !d.open || !d.slots.length) return '<option value="">Dock closed this day</option>';
-    const why = { full: 'FULL', blocked: 'BLOCKED', past: 'PAST', day_full: 'DAY FULL', cutoff: 'PAST CUTOFF' };
-    return d.slots.map((s) => '<option value="' + esc(s.start) + '"' + (s.t === cur ? ' selected' : '') + '>' + fmtT(s.t) + (s.ok ? '' : ' — ' + (why[s.why] || s.why)) + '</option>').join('');
+  // v2.10.0 — team cancel: offer a move first. Resolves 'move', null (keep it) or { reason }
+  function teamCancelAsk(a) {
+    return new Promise((done) => {
+      const movable = a.status === 'BOOKED';
+      const m = modal(movable ? 'Just need a different time?' : 'Cancel this load?',
+        (movable ? '<p>Moving <b>' + esc(a.ref_no) + '</b> keeps the same confirmation number, and the carrier gets an email with the new time.</p><button class="btn btn-red btn-block" type="button" id="tcMove" style="margin:14px 0 18px">Move to a different time</button>' : '') +
+        '<div class="field"><label>Or cancel it. Reason (the carrier will see this)</label><input class="input" id="tcWhy" maxlength="200" value="Cancelled by LWH"></div>',
+        '<button class="btn btn-ghost" type="button" id="tcKeep">Keep it</button><button class="btn btn-ghost" type="button" id="tcGo" style="color:#9E0E26">Cancel the load</button>');
+      const mv = $('#tcMove', m.el); if (mv) mv.onclick = () => done('move');
+      $('#tcKeep', m.el).onclick = () => done(null);
+      $('.modal-x', m.el).onclick = () => done(null);
+      $('#tcGo', m.el).onclick = () => done({ reason: $('#tcWhy').value.trim() });
+    });
   }
+
+  // v2.10.0 — time picker for the team Book and Reschedule windows: starts on the next open time, times that can't be booked are
+  // grayed out (Override opens full / blocked ones), and the list re-checks itself while the window sits open.
+  function teamTimes(o) {   // o: { sel, note, force, dir(), date(), setDate(d), conf, want }
+    const why = { full: 'FULL', blocked: 'BLOCKED', past: 'PAST', day_full: 'DAY FULL', cutoff: 'PAST CUTOFF' };
+    let day = null, seq = 0, asked = 0;
+    const el = () => $(o.sel), can = (s) => s.ok || ($(o.force).checked && s.why !== 'past');
+    const say = (html, btnTxt, fn) => { const n = $(o.note); if (!n) return; n.innerHTML = html ? '<div class="note warn" style="margin:-4px 0 12px">' + html + (btnTxt ? '<div style="margin-top:8px"><button type="button" class="btn btn-sm btn-black">' + btnTxt + '</button></div>' : '') + '</div>' : ''; const b = $('button', n); if (b) b.onclick = fn; };
+    const draw = (pick) => {
+      const ok = day ? day.slots.filter(can) : [];
+      el().innerHTML = (pick ? '' : '<option value="">' + (!day || !day.open ? 'Dock closed this day' : ok.length ? 'Pick a time' : 'No open times this day') + '</option>') +
+        (day && day.open ? day.slots : []).map((s) => '<option value="' + esc(s.start) + '"' + (can(s) ? '' : ' disabled') + (pick === s.start ? ' selected' : '') + '>' + fmtT(s.t) + (s.ok ? '' : ' — ' + (why[s.why] || s.why)) + '</option>').join('');
+    };
+    const offerNext = async (msg, after) => {
+      say(msg);
+      const mine = seq;
+      try { const n = await nextOpen(o.dir(), after, { team: true, conf: o.conf }); if (mine === seq && n) say(msg, 'Use next open time: ' + slotTxt(n), () => use(n)); } catch (e) { /* message is enough */ }
+    };
+    const fetchDay = async () => {
+      const mine = ++seq, r = await rpc('appt_availability', { p_dir: o.dir(), p_from: o.date(), p_days: 1, p_exclude_conf: o.conf || null, p_admin_token: S.team.token, p_site: teamSite() });
+      if (mine !== seq || !el()) return false;
+      day = (r.days && r.days[0]) || null; asked = Date.now();
+      return true;
+    };
+    async function load(want) {   // new date or direction
+      el().innerHTML = '<option value="">Loading…</option>'; say('');
+      try { if (!await fetchDay()) return; } catch (e) { el().innerHTML = '<option value="">Could not load times</option>'; say(esc(e.message)); return; }
+      const ok = day && day.open ? day.slots.filter(can) : [];
+      const w = want && day && day.slots.find((s) => s.start === want || s.t === want);
+      const pick = w && can(w) ? w : ok.find((s) => !w || Date.parse(s.start) >= Date.parse(w.start)) || null;
+      draw(pick && pick.start);
+      if (!ok.length) offerNext((!day || !day.open ? 'The dock is closed ' : 'No open times left ') + esc(fmtD(o.date())) + '.', o.date() + 'T06:00:00Z');   // from that day forward
+      else if (w && pick && pick !== w) say(fmtT(w.t) + ' isn\'t open any more, so this is set to ' + fmtT(pick.t) + '.');
+    }
+    async function use(n) { o.setDate(n.date); await load(n.start); }
+    async function recheck() {   // quiet: keeps their pick; if it was taken or has passed, clears it and says so
+      const cur = el().value; if (document.activeElement === el()) return;
+      try { if (!await fetchDay()) return; } catch (e) { return; }
+      const s = day && day.slots.find((x) => x.start === cur);
+      if (cur && !(s && can(s))) { draw(null); offerNext((s ? fmtT(s.t) : 'That time') + (s && s.why === 'past' ? ' has passed.' : ' was just taken.'), cur); } else draw(cur || null);
+    }
+    const tick = () => { if (!el()) { clearInterval(iv); document.removeEventListener('visibilitychange', tick); return; } if (document.visibilityState === 'visible' && asked && Date.now() - asked > 55000) recheck(); };
+    const iv = setInterval(tick, 15000);
+    document.addEventListener('visibilitychange', tick);
+    $(o.force).addEventListener('change', () => { const c = el().value, s = day && day.slots.find((x) => x.start === c); draw(s && can(s) ? c : null); if ($(o.force).checked) say(''); });
+    return { load, use, val: () => el().value };
+  }
+  const overrideTip = (r) => (['full', 'blocked', 'day_full'].includes(r.error) ? Object.assign({}, r, { message: r.message + ' Or tick Override to book it anyway.' }) : r);
   async function teamMoveModal(a) {
     const m = modal('Reschedule ' + a.conf_no, '<div class="row-2"><div class="field"><label>Date</label><input class="input" type="date" id="tvDate" value="' + a.local_date + '"></div>' +
-      '<div class="field"><label>Time</label><select class="input" id="tvTime"><option>Loading…</option></select></div></div>' +
+      '<div class="field"><label>Time</label><select class="input" id="tvTime"><option value="">Loading…</option></select></div></div><div id="tvNote"></div>' +
       '<label class="switch"><input type="checkbox" id="tvForce"> Override (allow full or blocked times)</label><p class="hint" style="margin-top:10px">The carrier gets an email with the new time.</p>',
     '<button class="btn btn-ghost" type="button" id="tvX">Close</button><button class="btn btn-red" type="button" id="tvGo">Move appointment</button>');
-    const load = async () => { $('#tvTime').innerHTML = await slotSelect(a.direction, $('#tvDate').value, a.local_time, a.conf_no); };
-    $('#tvDate').onchange = load; await load();
+    const tt = teamTimes({ sel: '#tvTime', note: '#tvNote', force: '#tvForce', conf: a.conf_no, dir: () => a.direction, date: () => $('#tvDate').value, setDate: (d) => { $('#tvDate').value = d; } });
+    $('#tvDate').onchange = () => tt.load(a.local_time); tt.load(a.local_time);
     $('#tvX', m.el).onclick = m.close;
     $('#tvGo', m.el).onclick = async () => {
-      if (!$('#tvTime').value) return;
+      if (!$('#tvTime').value) { toast('Pick a time first.', true); return; }
+      const was = $('#tvTime').value;
       busy(true, 'Moving…');
       try {
-        const r = await trpc('appt_admin_update', { p_id: a.id, p: { start: $('#tvTime').value }, p_force: $('#tvForce').checked });
-        if (!r.ok) { toast(r.message + (['full', 'blocked'].includes(r.error) ? ' Tick Override to book anyway.' : ''), true); return; }
+        const r = await trpc('appt_admin_update', { p_id: a.id, p: { start: was }, p_force: $('#tvForce').checked });
+        if (!r.ok) { refusal($('#tvNote'), overrideTip(r), { dir: a.direction, after: was, conf: a.conf_no, team: true, use: tt.use }); return; }
         m.close(); toast('Moved. The carrier will get an email.'); await refreshCurrent(true);
       } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }
     };
@@ -1296,9 +1443,9 @@
   async function teamBookModal(o) {
     if (!canEdit()) { toast('View-only users cannot book.', true); return; }
     const date = o.date || S.team.date || ctNow().date, dir = o.dir || 'IN';
-    const m = modal('Book for a carrier',
+    const m = modal('Book for a carrier', '<div class="hint" style="margin-bottom:12px">More than one load? <button type="button" class="link-btn" id="tbMany">Book several at once</button></div>' +
       '<div class="seg" id="tbDir" style="margin-bottom:14px"><button type="button" data-d="IN" class="' + (dir === 'IN' ? 'on' : '') + '">Inbound</button><button type="button" data-d="OUT" class="' + (dir === 'OUT' ? 'on' : '') + '">Outbound</button></div>' +
-      '<div class="row-2"><div class="field"><label>Date</label><input class="input" type="date" id="tbDate" value="' + date + '"></div><div class="field"><label>Time</label><select class="input" id="tbTime"></select></div></div>' +
+      '<div class="row-2"><div class="field"><label>Date</label><input class="input" type="date" id="tbDate" value="' + date + '"></div><div class="field"><label>Time</label><select class="input" id="tbTime"></select></div></div><div id="tbNote"></div>' +
       '<div class="row-2"><div class="field"><label>PO / BOL *</label><input class="input" id="tb_ref_no" autocapitalize="characters"></div>' +
       '<div class="field"><label>Trailer type *</label><select class="input" id="tb_trailer_type"><option value="">—</option>' + TRAILERS.map((t) => '<option>' + esc(t) + '</option>').join('') + '</select></div></div>' +
       '<div class="row-2"><div class="field"><label>Carrier *</label><input class="input" id="tb_carrier_name"></div><div class="field"><label>SCAC / MC</label><input class="input" id="tb_scac" autocapitalize="characters"></div></div>' +
@@ -1310,7 +1457,12 @@
       '<label class="switch"><input type="checkbox" id="tbForce"> Override (allow full, blocked or short-notice times)</label>',
     '<button class="btn btn-ghost" type="button" id="tbX">Close</button><button class="btn btn-red" type="button" id="tbGo">Book</button>', true);
     let d0 = dir;
-    const load = async () => { $('#tbTime').innerHTML = await slotSelect(d0, $('#tbDate').value, o.t); };
+    const tt = teamTimes({ sel: '#tbTime', note: '#tbNote', force: '#tbForce', dir: () => d0, date: () => $('#tbDate').value, setDate: (d) => { $('#tbDate').value = d; } });
+    const load = () => tt.load(o.t);
+    $('#tbMany').onclick = () => { const v = (k) => $('#tb_' + k).value.trim(), ref = v('ref_no'); S.batch = batchFrom(d0, $('#tbDate').value, { carrier_name: v('carrier_name'), scac: v('scac'), contact_name: v('contact_name'), phone: v('phone'), email: v('email') }, true);
+      const bi = LS.get('team_batch_info', {}); Object.keys(S.batch.f).forEach((k) => { if (!S.batch.f[k]) S.batch.f[k] = bi[k] || ''; });
+      if (ref) S.batch.rows = [Object.assign(newRow(), { ref: d0 === 'OUT' ? ref.replace(/\D/g, '').slice(0, 9) : ref, carrier: v('actual_carrier') }), newRow(), newRow()];
+      m.close(); go('tbatch'); };
     m.el.dataset.dir = d0;
     $$('#tbDir button').forEach((b) => b.onclick = () => { d0 = b.dataset.d; m.el.dataset.dir = d0; $$('#tbDir button').forEach((x) => x.classList.toggle('on', x === b)); load(); });
     $('#tbDate').onchange = load; load();
@@ -1322,7 +1474,8 @@
       try {
         const r = await trpc('appt_admin_order', { p_ref: v });
         if (seq !== tbSeq || !r.ok || !r.valid) { if (seq === tbSeq) box.innerHTML = ''; return; }
-        box.innerHTML = (r.dup ? '<div class="note bad" style="margin-bottom:8px">' + esc(r.dup_message) + '</div>' : '') + ordDetailHtml(r.order);
+        box.innerHTML = (r.dup ? '<div class="note bad" style="margin-bottom:8px">' + esc(r.dup_message) + '<div style="margin-top:8px"><button type="button" class="btn btn-sm btn-black" id="tbOpen">Open the existing booking</button></div></div>' : '') + ordDetailHtml(r.order);
+        const ob = $('#tbOpen'); if (ob) ob.onclick = () => openTeamLoad(confIn(r.dup_message), v);
       } catch (e) { box.innerHTML = ''; }
     };
     $('#tb_ref_no').addEventListener('input', tbCheck);
@@ -1336,7 +1489,7 @@
       busy(true, 'Booking…');
       try {
         const r = await trpc('appt_admin_book', { p, p_force: $('#tbForce').checked });
-        if (!r.ok) { toast(r.message + (['full', 'blocked', 'too_soon'].includes(r.error) ? ' Tick Override to book anyway.' : ''), true); return; }
+        if (!r.ok) { refusal($('#tbNote'), overrideTip(r), { dir: d0, after: p.start, team: true, use: tt.use, open: (c) => openTeamLoad(c, p.ref_no) }); return; }
         m.close(); toast('Booked ' + r.appointment.conf_no + (p.email ? '. Confirmation emailed.' : '.'));
         S.team.date = r.appointment.local_date; if (S.view === 'board') await refreshBoard(); else if (S.view === 'calendar') await loadCal(); else go('board');
       } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }

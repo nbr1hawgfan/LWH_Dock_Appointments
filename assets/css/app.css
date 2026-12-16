@@ -556,3 +556,10 @@ body[data-dir="OUT"] .slot.on { background: var(--out); border-color: var(--out)
   body.view-board .lanes .cell { min-height: 46px; padding: 5px; }
   body.view-board .bk { padding: 6px 10px; }
 }
+
+/* v2.10.0 — refusals with a next step */
+.refusal { margin-bottom: 12px; text-align: left; }
+.refusal .btn-row { margin-top: 10px; }
+.refusal .btn-row:empty { display: none; }
+.refusal-help { margin-top: 10px; }
+select.input option:disabled { color: #9A9A9A; }

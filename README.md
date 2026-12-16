@@ -83,6 +83,13 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - Open bookings per email: was a hard 25 (brokers were hitting it); now `appt_settings.max_open_per_email` (300 since v2.6.0).
 - SQL: `supabase/migrations/20261211_appt_batch_booking.sql`.
 
+## Easier booking (v2.10.0)
+- **Team Book and Reschedule time lists** start on the next open time; full, blocked and past times are grayed out (Override opens full and blocked ones).
+  The list re-checks every minute while the window is open: if the picked time is taken or passes, it is cleared and the next open time is offered.
+- **Book Several is offered** on the carrier's "You're booked" page (53' dry vans) and at the top of the team Book window, with the info already filled in.
+- **Cancel asks "Just need a different time?" first**, for carriers and the team. Moving keeps the same confirmation number.
+- **Every refusal has a next step**: use the next open time, see all times, or open the existing booking. Carriers also get the phone number.
+
 ## Refused bookings log (v2.9.0)
 - Every booking, Book Several row, reschedule or edit the server refuses is recorded in `appt_refusals` (who, order/PO, time wanted, exact message; kept 90 days).
   The team sees the last 7 days on **Search**. Missing-field messages caught on the form itself never reach the server, so they aren't listed.
