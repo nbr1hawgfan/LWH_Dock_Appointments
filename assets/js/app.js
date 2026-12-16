@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.11.0';
+  const VERSION = '2.12.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -178,10 +178,14 @@
   }
 
   // ---------- chrome (nav + header) ----------
+  const LWH_ONLY = ['people', 'blocks', 'settings'];
   function renderChrome() {
     const nav = $('#nav');
+    document.body.classList.toggle('sched', isSched());   // hides Override, door and WMS email controls (the server refuses them too)
     const items = teamMode()
-      ? [['board', 'Dock Board'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['tbatch', 'Book Several'], ['search', 'Search']].concat(LS.get('team_shared', null) === false ? [['people', 'Who\'s Booking']] : [], [['blocks', 'Block Time'], ['settings', 'Settings'], ['tvopen', 'Dock TV ↗']])
+      ? [['board', 'Dock Board'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['tbatch', 'Book Several'], ['search', 'Search'],
+          ['people', 'Who\'s Booking'], ['blocks', 'Block Time'], ['settings', 'Settings'], ['tvopen', 'Dock TV ↗']]
+          .filter(([v]) => (v === 'people' ? LS.get('team_shared', null) === false : true) && !(isSched() && LWH_ONLY.includes(v)))
       : [['home', 'Home'], ['book', 'Book'], ['mine', 'My Appointments'], ['find', 'Find']];
     const links = teamMode() ? (S.team.links || LS.get('team_links', [])) : [];
     nav.innerHTML = items.map(([v, l]) => '<button type="button" data-v="' + v + '" class="' + (S.view === v || (v === 'book' && (S.view === 'details' || S.view === 'batch')) ? 'active' : '') + '">' + l + (v === 'mine' ? mineCount() : '') + '</button>').join('') +
@@ -210,6 +214,7 @@
 
   function go(v, opts) {
     if (v === 'logout') return teamLogout();
+    if (isSched() && LWH_ONLY.includes(v)) v = 'board';
     if (v === 'tvopen') { window.open(location.pathname + '?view=tv', '_blank'); return; }
     if (v === 'book' && !(opts && opts.keep)) S.book = null;
     S.view = v;
@@ -283,7 +288,7 @@
   const batchCap = (dir) => { if (teamMode()) return 40; const c = S.cfg || {}; return Math.min(40, Number(dir === 'IN' ? c.daily_max_in : c.daily_max_out) || 20); };
   async function vBatch() {
     const T = teamMode();
-    if (T && !canEdit()) { app().innerHTML = '<div class="note bad">View-only users cannot book.</div>'; return; }
+    if (T && !canBook()) { app().innerHTML = '<div class="note bad">View-only users cannot book.</div>'; return; }
     const p = T ? LS.get('team_batch_info', {}) : LS.get('profile', {});
     if (S.batch && S.batch.team !== T) S.batch = null;
     if (!S.batch) S.batch = { team: T, force: false, dir: p.last_dir || 'OUT', date: null, days: [], rows: [], results: null, f: { carrier_name: p.carrier_name || '', scac: p.scac || '', contact_name: p.contact_name || '', phone: p.phone || '', email: p.email || '' } };
@@ -304,7 +309,7 @@
       '<div class="card"><div class="card-head"><h2>Loads</h2><span class="hint" id="bCount"></span></div><div class="card-body">' +
       '<div class="b-tools"><button class="btn btn-ghost btn-sm" type="button" id="bAdd">+ Add load</button><button class="btn btn-ghost btn-sm" type="button" id="bPaste">Paste a list</button>' +
       '<button class="btn btn-ghost btn-sm" type="button" id="bFill">Fill open times for me</button><span style="flex:1"></span>' +
-      (T ? '<label class="switch" style="margin-right:8px"><input type="checkbox" id="bForce"' + (B.force ? ' checked' : '') + '> Override (full, blocked, short-notice times; repeat order #)</label>' : '') +
+      (T && canEdit() ? '<label class="switch" style="margin-right:8px"><input type="checkbox" id="bForce"' + (B.force ? ' checked' : '') + '> Override (full, blocked, short-notice times; repeat order #)</label>' : '') +
       '<button class="btn btn-ghost btn-sm" type="button" id="bClear">Clear loads</button></div>' +
       '<div id="bRows"></div><div id="bErr"></div>' +
       '<button class="btn btn-red btn-block" type="button" id="bGo" style="padding:15px;font-size:17px;margin-top:12px">Book all</button></div></div>' +
@@ -492,7 +497,7 @@
         res.map((x) => '<div class="list-row"><div class="grow"><div class="t">' + (x.ok ? '✓ ' : '✕ ') + esc(x.ref_no) + (x.ok ? ' · ' + esc(fmtD(x.appointment.local_date)) + ' ' + fmtT(x.appointment.local_time) : '') + '</div>' +
           '<div class="s">' + (x.ok ? 'Confirmation <b>' + esc(x.appointment.conf_no) + '</b>' + (f.email ? ' · emailed to ' + esc(f.email) : '') + (x.override ? ' · override: ' + esc(x.override) : '') : esc(x.message || 'Not booked')) + '</div></div>' +
           (x.ok ? '<span class="st st-BOOKED">Booked</span>' : DUP_ERR.includes(x.error) ? '<button type="button" class="btn btn-sm btn-ghost" data-ox="' + esc(confIn(x.message)) + '" data-ref="' + esc(x.ref_no) + '">Open existing</button>' : '<span class="st st-NO_SHOW">Not booked</span>') + '</div>').join('') + '</div>' +
-        (r.failed ? '<div class="card-body"><div class="note warn">The loads that didn\'t book are still in the list above. Pick new times and press Book all again.' + (T ? ' Tick Override to book a full or short-notice time anyway.' : '') +
+        (r.failed ? '<div class="card-body"><div class="note warn">The loads that didn\'t book are still in the list above. Pick new times and press Book all again.' + (T && canEdit() ? ' Tick Override to book a full or short-notice time anyway.' : '') +
           (res.some((x) => !x.ok && TIME_ERR.includes(x.error)) ? '<div style="margin-top:10px"><button type="button" class="btn btn-sm btn-black" id="bRefill">Fill open times for me</button></div>' : '') + '</div></div>' : '') +
         (T && r.booked ? '<div class="card-body"><button class="btn btn-black" type="button" id="bToBoard">Open the Dock Board</button></div>' : '') + '</div>';
       $$('#bRes [data-ox]').forEach((x) => x.onclick = () => (T ? openTeamLoad(x.dataset.ox, x.dataset.ref) : openExisting(x.dataset.ox, x.dataset.ref, f.email)));
@@ -1018,7 +1023,10 @@
     if (r && r.error === 'signed_out') { S.team.token = null; LS.del('team_token'); toast('Please sign in again.', true); go('login'); throw new Error('signed_out'); }
     return r;
   }
+  // v2.12.0 — admin: everything. scheduler (ArcBest): see the board and Dock TV; book, move and cancel. viewer: look, check trucks in.
   const canEdit = () => S.team.role === 'admin';
+  const isSched = () => teamMode() && S.team.role === 'scheduler';
+  const canBook = () => canEdit() || isSched();
   // real trucking company (entered by LWH at check-in) vs. the name on the booking (often a broker)
   const carrierOf = (a) => a.actual_carrier || a.carrier_name;
   const carrierLong = (a) => a.actual_carrier && a.actual_carrier.toLowerCase() !== String(a.carrier_name || '').toLowerCase() ? a.actual_carrier + ' (booked by ' + a.carrier_name + ')' : a.carrier_name;
@@ -1033,7 +1041,7 @@
       '<button class="btn btn-ghost btn-sm" type="button" id="bNext">›</button><button class="btn btn-ghost btn-sm" type="button" id="bToday">Today</button>' +
       '<input class="input" type="date" id="bDate" value="' + d + '" style="width:auto;padding:7px 10px">' +
       '<span style="flex:1"></span><button class="btn btn-ghost btn-sm" type="button" id="bPrint">Print dock sheet</button><button class="btn btn-ghost btn-sm" type="button" id="bCheckin">Print check-in sheets</button><button class="btn btn-ghost btn-sm" type="button" id="bStage">Print load summary</button><button class="btn btn-ghost btn-sm" type="button" id="bWms">Email WMS list</button><label class="switch"><input type="checkbox" id="bCan" ' + (S.team.showCancelled ? 'checked' : '') + '> Show cancelled</label>' +
-      (canEdit() ? '<button class="btn btn-red btn-sm" type="button" id="bBook">+ Book</button>' : '') + '</div>' +
+      (canBook() ? '<button class="btn btn-red btn-sm" type="button" id="bBook">+ Book</button>' : '') + '</div>' +
       '<div class="bd-side"><div class="week" id="week"></div><div class="tiles" id="tiles"></div><div id="doors"></div></div><div class="bd-main"><div class="ftabs" id="ftabs"></div><div class="st-legend"><span class="lg BOOKED">Booked</span><span class="lg ARRIVED">Checked in</span><span class="lg AT_DOOR">At door</span><span class="lg DONE">Done</span><span class="lg late">Late</span></div><div id="lanes"><div class="skel" style="height:300px"></div></div></div>';
     const move = (n) => { S.team.date = addDays(S.team.date, n); vBoard(); };
     $('#bPrev').onclick = () => move(-1); $('#bNext').onclick = () => move(1);
@@ -1053,7 +1061,7 @@
     try {
       const r = await trpc('appt_admin_board', { p_from: ws, p_to: addDays(ws, 6) });
       if (!r.ok) { toast(r.message, true); return; }
-      S.team.data = r; S.team.role = r.me.role; LS.set('team_role', r.me.role);
+      S.team.data = r; S.team.role = r.me.level || r.me.role; if (LS.get('team_role', '') !== S.team.role) { LS.set('team_role', S.team.role); renderChrome(); if (S.view === 'board' && !$('#modalHost').innerHTML) { vBoard(); return; } }
       if (LS.get('team_shared', null) !== !!r.me.shared) { LS.set('team_shared', !!r.me.shared); renderChrome(); }   // shared logins (ArcBest) don't get Who's Booking
       setTeamLinks(r.settings && r.settings.team_links); setTeamSites(r.sites, r.site_id);
       renderBoard();
@@ -1112,7 +1120,7 @@
       const free = cap - here.filter((a) => a.status !== 'CANCELLED').length;
       return '<div class="cell' + (blk ? ' blocked' : '') + '">' + (blk ? '<div class="blk">⛔ ' + esc(blk.reason || 'Blocked') + '</div>' : '') +
         here.map((a) => bkHtml(a, d, now)).join('') +
-        (!blk && free > 0 && canEdit() ? '<button type="button" class="open-slot" data-dir="' + dir + '" data-t="' + fromMin(m) + '">+ Open' + (free > 1 ? ' (' + free + ')' : '') + '</button>' : '') + '</div>';
+        (!blk && free > 0 && canBook() ? '<button type="button" class="open-slot" data-dir="' + dir + '" data-t="' + fromMin(m) + '">+ Open' + (free > 1 ? ' (' + free + ')' : '') + '</button>' : '') + '</div>';
     };
     const dirs = focus ? [focus] : ['IN', 'OUT'];
     $('#lanes').innerHTML = '<div class="lanes' + (focus ? ' one' : '') + '"><div class="lh">Time</div>' + dirs.map((x) => '<div class="lh ' + x.toLowerCase() + '">' + DIRNAME[x] + '</div>').join('') +
@@ -1215,6 +1223,7 @@
   }
   // v2.0.0 — check in / assign a door straight from the board (today and earlier only), no need to open the load
   function quickBtn(a, d, now) {
+    if (isSched()) return '';   // the dock team checks trucks in
     if (d > now.date) return '';
     if (a.status === 'BOOKED' || a.status === 'NO_SHOW') return '<button type="button" class="bk-quick" data-q="' + a.id + '">✓ Check in</button>';
     if (a.status === 'ARRIVED') return '<button type="button" class="bk-quick door-q" data-q="' + a.id + '">Assign door →</button>';
@@ -1276,15 +1285,17 @@
       '<div class="row-2"><div class="field"><label>Driver name</label><input class="input" id="mDrv" value="' + esc(a.driver_name || '') + '"></div>' +
       '<div class="field"><label>Driver phone</label><input class="input" id="mDph" type="tel" value="' + esc(a.driver_phone || '') + '"></div></div>' +
       '<div class="row-2"><div class="field"><label>Trailer #</label><input class="input" id="mTrl" value="' + esc(a.trailer_no) + '" autocapitalize="characters"></div>' +
-      '<div class="field"><label>Dock door</label><select class="input" id="mDoor">' + doorOptions(a.direction, a.door) + '</select></div></div>' +
+      '<div class="field"><label>Dock door</label><select class="input" id="mDoor"' + (isSched() ? ' disabled' : '') + '>' + doorOptions(a.direction, a.door) + '</select></div></div>' +
       '<div class="field"><label>Team notes (not shown to carrier)</label><textarea class="input" id="mNotes" rows="2">' + esc(a.team_notes || '') + '</textarea></div>' +
+      (isSched() ? '<div class="status-btns" style="margin-top:14px">' + (a.status === 'BOOKED' ? '<button class="btn btn-black" type="button" id="mMove2">Move to a different time</button><button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">✕ Cancel load</button>'
+        : a.status === 'CANCELLED' ? '' : '<div class="hint">This load is already with the dock team. To change it, call ' + linkPhones(HELP_PHONE) + '.</div>') :
       '<div class="lbl-sm" style="margin-top:14px">Update status</div><div class="status-btns">' +
       (a.status === 'BOOKED' || a.status === 'NO_SHOW' ? '<button class="btn btn-black" data-s="ARRIVED" type="button">Checked in</button>' : '') +
       (['BOOKED', 'ARRIVED', 'NO_SHOW'].includes(a.status) ? '<button class="btn btn-red" data-s="AT_DOOR" type="button">At door</button>' : '') +
       (['ARRIVED', 'AT_DOOR'].includes(a.status) ? '<button class="btn btn-green" data-s="DONE" type="button">Done</button>' : '') +
       (ed && a.status === 'BOOKED' ? '<button class="btn btn-ghost" data-s="NO_SHOW" type="button">No-show</button>' : '') +
       (ed && a.status !== 'BOOKED' && a.status !== 'CANCELLED' ? '<button class="btn btn-ghost" data-s="BOOKED" type="button">Back to booked</button>' : '') +
-      (ed && a.status !== 'CANCELLED' && a.status !== 'DONE' ? '<button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">✕ Cancel load</button>' : '') + '</div>' +
+      (ed && a.status !== 'CANCELLED' && a.status !== 'DONE' ? '<button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">✕ Cancel load</button>' : '')) + '</div>' +
       '<div style="margin-top:16px"><button class="btn btn-ghost btn-sm" type="button" id="mHist">Show history &amp; emails</button><div id="histBox" class="hist"></div></div>',
     '<button class="btn btn-ghost" type="button" id="mClose">Close</button>' + (a.direction === 'OUT' ? '<button class="btn btn-ghost" type="button" id="mStage">Print staging sheet</button>' : '') + '<button class="btn btn-ghost" type="button" id="mEdit">Edit details</button>' +
       (ed ? '<button class="btn btn-ghost" type="button" id="mMove">Reschedule</button>' : '') + '<button class="btn btn-black" type="button" id="mSave">Save</button>', true);
@@ -1315,6 +1326,7 @@
     };
     $$('.status-btns [data-s]', m.el).forEach((b) => b.onclick = () => save({ status: b.dataset.s }));
     $('#mSave', m.el).onclick = () => save();
+    const mv2 = $('#mMove2', m.el); if (mv2) mv2.onclick = () => { m.close(); teamMoveModal(a); };
     $('#mEdit', m.el).onclick = () => { m.close(); editDetailsModal(a); };
     if (ed) $('#mMove', m.el).onclick = () => { m.close(); teamMoveModal(a); };
     const FIELD = { ref_no: 'PO/BOL', carrier_name: 'Booked as', trailer_type: 'Trailer type', scac: 'SCAC', contact_name: 'Contact', phone: 'Phone', email: 'Email', notes: 'Carrier notes', actual_carrier: 'Trucking co.', driver_name: 'Driver', driver_phone: 'Driver phone', seal_no: 'Seal #' };
@@ -1421,11 +1433,11 @@
     $(o.force).addEventListener('change', () => { const c = el().value, s = day && day.slots.find((x) => x.start === c); draw(s && can(s) ? c : null); if ($(o.force).checked) say(''); });
     return { load, use, val: () => el().value };
   }
-  const overrideTip = (r) => (['full', 'blocked', 'day_full'].includes(r.error) ? Object.assign({}, r, { message: r.message + ' Or tick Override to book it anyway.' }) : r);
+  const overrideTip = (r) => (canEdit() && ['full', 'blocked', 'day_full'].includes(r.error) ? Object.assign({}, r, { message: r.message + ' Or tick Override to book it anyway.' }) : r);
   async function teamMoveModal(a) {
     const m = modal('Reschedule ' + a.conf_no, '<div class="row-2"><div class="field"><label>Date</label><input class="input" type="date" id="tvDate" value="' + a.local_date + '"></div>' +
       '<div class="field"><label>Time</label><select class="input" id="tvTime"><option value="">Loading…</option></select></div></div><div id="tvNote"></div>' +
-      '<label class="switch"><input type="checkbox" id="tvForce"> Override (allow full or blocked times)</label><p class="hint" style="margin-top:10px">The carrier gets an email with the new time.</p>',
+      '<label class="switch lwh-only"><input type="checkbox" id="tvForce"> Override (allow full or blocked times)</label><p class="hint" style="margin-top:10px">The carrier gets an email with the new time.</p>',
     '<button class="btn btn-ghost" type="button" id="tvX">Close</button><button class="btn btn-red" type="button" id="tvGo">Move appointment</button>');
     const tt = teamTimes({ sel: '#tvTime', note: '#tvNote', force: '#tvForce', conf: a.conf_no, dir: () => a.direction, date: () => $('#tvDate').value, setDate: (d) => { $('#tvDate').value = d; } });
     $('#tvDate').onchange = () => tt.load(a.local_time); tt.load(a.local_time);
@@ -1442,7 +1454,7 @@
     };
   }
   async function teamBookModal(o) {
-    if (!canEdit()) { toast('View-only users cannot book.', true); return; }
+    if (!canBook()) { toast('View-only users cannot book.', true); return; }
     const date = o.date || S.team.date || ctNow().date, dir = o.dir || 'IN';
     const m = modal('Book for a carrier', '<div class="hint" style="margin-bottom:12px">More than one load? <button type="button" class="link-btn" id="tbMany">Book several at once</button></div>' +
       '<div class="seg" id="tbDir" style="margin-bottom:14px"><button type="button" data-d="IN" class="' + (dir === 'IN' ? 'on' : '') + '">Inbound</button><button type="button" data-d="OUT" class="' + (dir === 'OUT' ? 'on' : '') + '">Outbound</button></div>' +
@@ -1455,7 +1467,7 @@
       '<div id="tbOrd" style="margin:-4px 0 12px"></div>' +
       '<div class="field"><label>Carrier email (gets the confirmation)</label><input class="input" id="tb_email" type="email" autocapitalize="off"></div>' +
       '<div class="field"><label>Team notes</label><input class="input" id="tb_team_notes"></div>' +
-      '<label class="switch"><input type="checkbox" id="tbForce"> Override (allow full, blocked or short-notice times)</label>',
+      '<label class="switch lwh-only"><input type="checkbox" id="tbForce"> Override (allow full, blocked or short-notice times)</label>',
     '<button class="btn btn-ghost" type="button" id="tbX">Close</button><button class="btn btn-red" type="button" id="tbGo">Book</button>', true);
     let d0 = dir;
     const tt = teamTimes({ sel: '#tbTime', note: '#tbNote', force: '#tbForce', dir: () => d0, date: () => $('#tbDate').value, setDate: (d) => { $('#tbDate').value = d; } });
@@ -2378,7 +2390,7 @@
       '</div>' + (ed ? '<button class="btn btn-red" type="submit" style="margin-bottom:20px">Save settings</button>' : '') + '</form>' +
       '<div class="grid grid-2"><div class="card"><div class="card-head"><h2>Team users</h2></div><div class="card-body flush" id="uList"></div>' +
       (ed ? '<div class="card-body"><div class="row-2"><div class="field"><label>Name</label><input class="input" id="uN"></div><div class="field"><label>PIN (4–8 digits)</label><input class="input" id="uP" inputmode="numeric" maxlength="8"></div></div>' +
-        '<div class="row-2"><div class="field"><label>Email</label><input class="input" id="uE" type="email"></div><div class="field"><label>Access</label><select class="input" id="uR"><option value="admin">Full</option><option value="viewer">View only</option></select></div></div>' +
+        '<div class="row-2"><div class="field"><label>Email</label><input class="input" id="uE" type="email"></div><div class="field"><label>Access</label><select class="input" id="uR"><option value="admin">Full</option><option value="scheduler">Scheduler (book, move, cancel)</option><option value="viewer">View only</option></select></div></div>' +
         '<button class="btn btn-black btn-sm" type="button" id="uAdd">Add / update user</button></div>' : '') + '</div>' +
       '<div class="card"><div class="card-head"><h2>This device</h2></div><div class="card-body">' +
       '<div class="field"><label>Notifications</label><div class="btn-row"><button class="btn btn-red btn-sm" type="button" id="pOn">Turn on</button><button class="btn btn-ghost btn-sm" type="button" id="pOff">Turn off</button></div>' +
@@ -2395,7 +2407,7 @@
         '<button class="btn btn-black btn-sm" type="button" id="nsAdd">Add location</button></div></div>' : '');
     const renderUsers = (items) => {
       const where = (u) => !multi ? '' : ' · ' + (u.sites && u.sites.length ? u.sites.map((id) => siteName(id, sites)).join(', ') : 'All locations');
-      $('#uList').innerHTML = items.map((u) => '<div class="list-row"><div class="grow"><div class="t">' + esc(u.name) + (u.role === 'viewer' ? ' <span class="st st-CANCELLED">View only</span>' : '') + '</div><div class="s">' + esc(u.email || '') + (u.last_login ? ' · last in ' + esc(fmtStamp(u.last_login)) : ' · never signed in') + esc(where(u)) + '</div></div>' +
+      $('#uList').innerHTML = items.map((u) => '<div class="list-row"><div class="grow"><div class="t">' + esc(u.name) + (u.role === 'viewer' ? ' <span class="st st-CANCELLED">View only</span>' : u.role === 'scheduler' ? ' <span class="st st-BOOKED">Scheduler</span>' : '') + '</div><div class="s">' + esc(u.email || '') + (u.last_login ? ' · last in ' + esc(fmtStamp(u.last_login)) : ' · never signed in') + esc(where(u)) + '</div></div>' +
         (ed && allSites && multi ? '<button class="btn btn-ghost btn-sm" type="button" data-us="' + u.id + '">Locations</button>' : '') +
         (ed && u.name !== S.team.name ? '<button class="btn btn-ghost btn-sm" type="button" data-rm="' + u.id + '">Remove</button>' : '') + '</div>').join('');
       $$('#uList [data-us]').forEach((b) => b.onclick = () => {

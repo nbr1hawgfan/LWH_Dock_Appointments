@@ -573,3 +573,6 @@ select.input option:disabled { color: #9A9A9A; }
 .pp-more { padding: 0 16px 14px; }
 .pp-load { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid var(--line); padding: 9px 12px; margin-top: 6px; font: inherit; font-size: 14px; cursor: pointer; }
 .pp-load:hover { background: var(--in-tint); }
+
+/* v2.12.0 — scheduler role: LWH-only controls */
+body.sched .lwh-only, body.sched #bWms, body.sched #cdWms { display: none; }

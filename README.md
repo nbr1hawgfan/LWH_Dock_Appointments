@@ -83,6 +83,12 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - Open bookings per email: was a hard 25 (brokers were hitting it); now `appt_settings.max_open_per_email` (300 since v2.6.0).
 - SQL: `supabase/migrations/20261211_appt_batch_booking.sql`.
 
+## Team roles (v2.12.0)
+- **Full** (admin): everything. **View only**: look, edit details, check trucks in.
+- **Scheduler** (ArcBest): board, calendar, shipments, search and Dock TV; book one or several, move and cancel loads that are still Booked, edit load details.
+  No Override, check-in / door / status, photo changes, uploads, Block Time, Settings, users, Who's Booking or WMS email. Enforced in the database.
+- SQL: `supabase/migrations/20261216d_appt_scheduler_role.sql`.
+
 ## Who's Booking (v2.11.0)
 - Team tab listing each person who booked (or was refused) in the last 7 / 30 / 90 days: phone, email, counts, last refusal and latest loads.
 - `appt_admins.shared` marks a login several people use (ArcBest). Its bookings are credited to the contact name typed on the booking, and it can't open this tab.
