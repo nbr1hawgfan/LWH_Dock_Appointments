@@ -83,6 +83,13 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - Open bookings per email: was a hard 25 (brokers were hitting it); now `appt_settings.max_open_per_email` (300 since v2.6.0).
 - SQL: `supabase/migrations/20261211_appt_batch_booking.sql`.
 
+## Location details (v2.13.0)
+- Dock TV, printed dock sheet, driver check-in sheet, photo record, emails, calendar events and the emailed PDF use each location's own
+  address, doors and **Dock phone** (Settings, per location). Door lists such as `1,2,3,4,5,6,7,8` print as "Doors 1–8".
+- The Hwy 45 entrance photo and door note go only in Hwy 45 emails. Team email subjects and calendar titles name the location, except Hwy 45.
+- Needs `gas/Code.gs` pasted into both Apps Script projects before a second location is switched on.
+- SQL: `supabase/migrations/20261219_appt_site_phone_doors.sql` (also sets up Zero St: docks 1–8, Jan 1 closed, WMS code LWHZE).
+
 ## Team roles (v2.12.0)
 - **Full** (admin): everything. **View only**: look, edit details, check trucks in.
 - **Scheduler** (ArcBest): board, calendar, shipments, search and Dock TV; book one or several, move and cancel loads that are still Booked, edit load details.

@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.12.0';
+  const VERSION = '2.13.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -39,8 +39,9 @@
   const mapView = () => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(mapQ());
   // phone numbers in text become tap-to-call links
   const linkPhones = (t) => esc(t).replace(/\(?\b\d{3}\)?[-.\s]?\d{3}[-.\s]\d{4}\b/g, (m) => '<a href="tel:+1' + m.replace(/\D/g, '') + '">' + m + '</a>');
-  const ENTRY_CAPTION = 'Doors 34–41 are used for loading and unloading. Call 479-651-0823 for your door assignment. Paperwork may say 8501 State Hwy 45; we are the building just south of Americold.';
-  const entryPhoto = () => (S.cfg && S.cfg.site_id && S.cfg.site_id !== 1) ? '' : '<figure class="entry-photo"><a href="assets/img/entrance.jpg?v=3" target="_blank" rel="noopener"><img src="assets/img/entrance.jpg?v=3" alt="Logistics Warehouse – ArcBest dock doors" loading="lazy"><span class="photo-tag">Logistics Warehouse · ArcBest</span></a><figcaption>' + linkPhones(ENTRY_CAPTION) + '</figcaption></figure>';
+  // photo and caption of the Hwy 45 building only
+  const entryCaption = () => 'Doors 34–41 are used for loading and unloading. Call ' + helpPhone() + ' for your door assignment. Paperwork may say 8501 State Hwy 45; we are the building just south of Americold.';
+  const entryPhoto = () => (S.cfg && S.cfg.site_id && S.cfg.site_id !== 1) ? '' : '<figure class="entry-photo"><a href="assets/img/entrance.jpg?v=3" target="_blank" rel="noopener"><img src="assets/img/entrance.jpg?v=3" alt="Logistics Warehouse – ArcBest dock doors" loading="lazy"><span class="photo-tag">Logistics Warehouse · ArcBest</span></a><figcaption>' + linkPhones(entryCaption()) + '</figcaption></figure>';
   const mapEmbed = (h) => '<div class="map-box"><iframe title="Map to ' + esc(S.cfg.site_address) + '" loading="lazy" referrerpolicy="no-referrer-when-downgrade" style="height:' + (h || 220) + 'px" src="https://maps.google.com/maps?q=' + encodeURIComponent(mapQ()) + '&z=15&output=embed"></iframe>' +
     '<div class="map-links"><a href="' + mapsUrl() + '" target="_blank" rel="noopener">Get directions</a><a href="' + mapView() + '" target="_blank" rel="noopener">Open in Google Maps</a></div></div>';
 
@@ -126,6 +127,17 @@
   const siteList = () => (S.cfg && S.cfg.sites) || [];
   const multiSite = () => siteList().length > 1;
   const siteName = (id, list) => { const x = (list || siteList()).find((z) => z.id === id); return x ? (x.short || x.name) : ''; };
+  // v2.13.0 — address, doors and dock phone of one location (Settings), for the Dock TV and printed sheets
+  const DOCK_PHONE = '479-651-0823';
+  function siteInfo(id, extra) {
+    const sid = Number(id) || teamSite(), r = {};
+    [sid === 1 ? { address: '8501 State Hwy 45, Fort Smith, AR 72916', doors: 'Doors 34–41' } : {}, siteList().find((z) => z.id === sid), teamSites().find((z) => z.id === sid), extra]
+      .forEach((o) => { if (o) ['address', 'doors', 'phone'].forEach((k) => { if (o[k]) r[k] = o[k]; }); });
+    const address = String(r.address || '').replace(/\s+\d{5}(-\d{4})?$/, '');
+    return { address, street: address.split(',')[0], doors: r.doors || '', phone: r.phone || DOCK_PHONE };
+  }
+  const joinDot = (...x) => x.filter(Boolean).join(' · ');
+  const helpPhone = () => (S.cfg && S.cfg.phone) || DOCK_PHONE;
   async function useSite(id) {
     id = Number(id) || 1;
     if (S.cfg && S.cfg.site_id === id) return;
@@ -584,7 +596,7 @@
       // past the next-day booking cutoff
       const nxt = b.days.find((x) => x.date > d.date && x.open && bookable(x) > 0);
       $('#slots').innerHTML = '<div class="day-full"><div class="e">⏰</div><b>Online booking for ' + esc(fmtD(d.date, true)) + ' has closed.</b>' +
-        '<div>' + (S.cfg.next_day_cutoff ? 'Next-day appointments must be booked by ' + esc(fmtT(S.cfg.next_day_cutoff)) + ' the business day before. ' : '') + 'For same-day help call ' + linkPhones('479-651-0823') + '.</div>' +
+        '<div>' + (S.cfg.next_day_cutoff ? 'Next-day appointments must be booked by ' + esc(fmtT(S.cfg.next_day_cutoff)) + ' the business day before. ' : '') + 'For same-day help call ' + linkPhones(helpPhone()) + '.</div>' +
         (nxt ? '<button class="btn btn-red" type="button" id="nextDay">Next open day: ' + esc(fmtD(nxt.date)) + ' ›</button>' : '') + '</div>';
       $('#pickSum').innerHTML = ''; b.slot = null;
       const nb = $('#nextDay'); if (nb) nb.onclick = () => { b.date = nxt.date; renderDays(); renderSlots(); };
@@ -697,7 +709,6 @@
     return o;
   }
   // ---------- v2.10.0 — every refusal comes with a next step ----------
-  const HELP_PHONE = '479-651-0823';
   const TIME_ERR = ['full', 'blocked', 'too_soon', 'past', 'cutoff', 'day_full', 'break', 'bad_time', 'closed', 'outside_hours', 'too_far'];
   const DUP_ERR = ['dup_order', 'duplicate_ref'];
   const confIn = (msg) => { const m = /confirmation (LW[A-Z0-9]+)/i.exec(msg || ''); return m ? m[1].toUpperCase() : ''; };
@@ -722,7 +733,7 @@
     const time = TIME_ERR.includes(r.error), dup = DUP_ERR.includes(r.error) && h.open;
     box.innerHTML = '<div class="note bad refusal"><div>' + linkPhones(r.message || 'That could not be booked.') + '</div><div class="btn-row"></div></div>';
     const row = $('.btn-row', box), btn = (txt, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm ' + cls; b.innerHTML = txt; b.onclick = fn; row.appendChild(b); };
-    const help = () => { const s = document.createElement('div'); s.className = 'refusal-help'; s.innerHTML = 'Need a hand? Call ' + linkPhones(HELP_PHONE) + '.'; row.after(s); };
+    const help = () => { const s = document.createElement('div'); s.className = 'refusal-help'; s.innerHTML = 'Need a hand? Call ' + linkPhones(helpPhone()) + '.'; row.after(s); };
     box.scrollIntoView({ block: 'center' });
     if (dup) btn('Open the existing booking', 'btn-black', () => h.open(confIn(r.message)));
     if (time) {
@@ -746,7 +757,7 @@
         if (r.ok) { rememberMine(r.appointment, r.token); S.manage = r; go('manage'); return; }
       } catch (e) { /* fall through to Find */ } finally { busy(false); }
     }
-    modal('Booked by someone else', '<p>This load was booked from another device or with a different email, so it can\'t be opened here.</p><p style="margin-top:10px">To change it, use the link in that confirmation email, or call ' + linkPhones(HELP_PHONE) + '.</p>' ,
+    modal('Booked by someone else', '<p>This load was booked from another device or with a different email, so it can\'t be opened here.</p><p style="margin-top:10px">To change it, use the link in that confirmation email, or call ' + linkPhones(helpPhone()) + '.</p>' ,
       '<button class="btn btn-ghost" type="button" id="oxF">Find by confirmation #</button><button class="btn btn-black" type="button" id="oxC">OK</button>');
     $('#oxC').onclick = closeModal; $('#oxF').onclick = () => { closeModal(); go('find'); };
   }
@@ -1288,7 +1299,7 @@
       '<div class="field"><label>Dock door</label><select class="input" id="mDoor"' + (isSched() ? ' disabled' : '') + '>' + doorOptions(a.direction, a.door) + '</select></div></div>' +
       '<div class="field"><label>Team notes (not shown to carrier)</label><textarea class="input" id="mNotes" rows="2">' + esc(a.team_notes || '') + '</textarea></div>' +
       (isSched() ? '<div class="status-btns" style="margin-top:14px">' + (a.status === 'BOOKED' ? '<button class="btn btn-black" type="button" id="mMove2">Move to a different time</button><button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">✕ Cancel load</button>'
-        : a.status === 'CANCELLED' ? '' : '<div class="hint">This load is already with the dock team. To change it, call ' + linkPhones(HELP_PHONE) + '.</div>') :
+        : a.status === 'CANCELLED' ? '' : '<div class="hint">This load is already with the dock team. To change it, call ' + linkPhones(siteInfo(a.site_id).phone) + '.</div>') :
       '<div class="lbl-sm" style="margin-top:14px">Update status</div><div class="status-btns">' +
       (a.status === 'BOOKED' || a.status === 'NO_SHOW' ? '<button class="btn btn-black" data-s="ARRIVED" type="button">Checked in</button>' : '') +
       (['BOOKED', 'ARRIVED', 'NO_SHOW'].includes(a.status) ? '<button class="btn btn-red" data-s="AT_DOOR" type="button">At door</button>' : '') +
@@ -1682,6 +1693,10 @@
     try { TV.wake && TV.wake.release(); } catch (e) { /* ignore */ } TV.wake = null;
   }
   async function tvWake() { try { if ('wakeLock' in navigator && !TV.wake) TV.wake = await navigator.wakeLock.request('screen'); } catch (e) { /* not allowed */ } }
+  function tvSite() {
+    const st = TV.data && TV.data.site_id === teamSite() && TV.data.settings, i = siteInfo(teamSite(), st && { doors: st.doors_label, phone: st.dock_phone });
+    return esc(joinDot(i.doors, 'Dock ' + i.phone));
+  }
   function vTV() {
     document.body.classList.add('tv-mode');
     app().innerHTML = '<div class="tv">' +
@@ -1690,7 +1705,7 @@
       '</div>' +
       '<div class="tv-cols"><section class="tv-col in"><div class="tv-h"><span>Inbound</span><b id="tvInCnt"></b></div><div class="tv-rows" id="tvIn"></div></section>' +
       '<section class="tv-col out"><div class="tv-h"><span>Outbound</span><b id="tvOutCnt"></b></div><div class="tv-rows" id="tvOut"></div></section></div>' +
-      '<div class="tv-foot"><span id="tvUpd"></span><span id="tvPage"></span><span>Doors 34–41 · Dock 479-651-0823 <button class="tv-fs" type="button" id="tvFs" title="Full screen">⛶ Full screen</button></span></div></div>';
+      '<div class="tv-foot"><span id="tvUpd"></span><span id="tvPage"></span><span><span id="tvSite">' + tvSite() + '</span> <button class="tv-fs" type="button" id="tvFs" title="Full screen">⛶ Full screen</button></span></div></div>';
     $('#tvFs').onclick = () => { const el = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : (el.requestFullscreen || el.webkitRequestFullscreen).call(el)).catch?.(() => {}); };
     const tick = () => {
       const n = new Date();
@@ -1724,6 +1739,7 @@
   }
   function tvRender() {
     const R = TV.data; if (!R || !$('#tvIn')) return;
+    if ($('#tvSite')) $('#tvSite').innerHTML = tvSite();
     const now = ctNow().min;
     const live = R.appointments.filter((a) => a.status !== 'CANCELLED' && a.local_date === TV.date).sort((x, y) => x.local_time.localeCompare(y.local_time));
     const rowH = 58, avail = Math.max(4, Math.floor(($('#tvIn').clientHeight || 600) / rowH));
@@ -1911,7 +1927,7 @@
       (photos.some((p) => p.kind === 'damage') ? '<div class="dmg-flag">DAMAGE NOTED — ' + photos.filter((p) => p.kind === 'damage').length + ' damage photo(s), outlined in red below.</div>' : '') +
       '<div class="grid">' + photos.map((p) => '<figure class="' + (p.kind === 'damage' ? 'dmg' : '') + '"><img src="' + esc(p.print || p.url) + '"' + (p.thumb && p.print !== p.thumb ? ' data-fb="' + esc(p.thumb) + '"' : '') + ' alt=""><figcaption><b>' + esc(kindName(p.kind, a.direction)) + '</b> · ' + esc(fmtStamp(p.taken_at)) + ' · ' + esc(p.taken_by || '') + (p.note ? '<br>' + esc(p.note) : '') + '</figcaption></figure>').join('') + '</div>' +
       '<div class="sig"><div>Verified by: ______________________________</div><div>Date: ______________</div></div>' +
-      '<footer>8501 State Hwy 45, Fort Smith, AR · Dock 479-651-0823 · Photos stored in the LWH dock appointment record' + (photos.some((p) => p.archived) ? ' (older photos archived to Google Drive)' : '') + '.</footer></div>' +
+      '<footer>' + esc(joinDot(siteInfo(a.site_id).address, 'Dock ' + siteInfo(a.site_id).phone)) + ' · Photos stored in the LWH dock appointment record' + (photos.some((p) => p.archived) ? ' (older photos archived to Google Drive)' : '') + '.</footer></div>' +
       // Archived photos load from Drive (needs a Google sign-in with access); if that fails, fall back to the small copy.
       '<script>(function(){var im=[].slice.call(document.images),n=im.length,go=function(){setTimeout(function(){window.print()},300)},one=function(){if(--n===0)go()};if(!n)return go();im.forEach(function(i){var fb=function(){if(i.dataset.fb){var f=i.dataset.fb;i.dataset.fb=\'\';i.src=f;return true}};if(i.complete&&i.naturalWidth){one()}else if(i.complete&&fb()){i.onload=one;i.onerror=one}else{i.onload=one;i.onerror=function(){if(!fb())one()}}})})()<\/script></body></html>';
     const w = window.open('', '_blank');
@@ -1926,6 +1942,7 @@
     return a.status === 'DONE' ? '<span class="ph-badge short" title="No photos on this load">📷 0</span>' : '';
   }
   function printDockSheet(d, appts) {
+    const at = siteInfo();
     const live = (appts || []).filter((a) => a.status !== 'CANCELLED').sort((x, y) => x.local_time.localeCompare(y.local_time));
     const page = (dir, title, chk) => {
       const list = live.filter((a) => a.direction === dir);
@@ -1938,9 +1955,9 @@
           '<td class="c">' + esc(a.door || '') + '</td><td></td><td></td><td class="m">' + esc(a.conf_no) + '</td></tr>';
       }).join('') : '<tr><td colspan="12" class="none">No ' + title.toLowerCase() + ' appointments booked.</td></tr>';
       return '<section class="pg"><header><div><div class="t1">Logistics Warehouse · ArcBest</div><div class="t2">' + title + ' Dock Sheet</div></div>' +
-        '<div class="r"><div class="t3">' + esc(fmtD(d, true)) + '</div><div class="m">' + list.length + ' load' + (list.length === 1 ? '' : 's') + (units ? ' · ' + units + ' units' : '') + ' · Doors 34–41 · Printed ' + esc(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</div></div></header>' +
+        '<div class="r"><div class="t3">' + esc(fmtD(d, true)) + '</div><div class="m">' + list.length + ' load' + (list.length === 1 ? '' : 's') + (units ? ' · ' + units + ' units' : '') + (at.doors ? ' · ' + esc(at.doors) : '') + ' · Printed ' + esc(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</div></div></header>' +
         '<table><thead><tr><th class="ck">' + chk + ' ✓</th><th>Time</th><th>PO / BOL</th><th>Origin</th><th>Model</th><th>Qty</th><th>Carrier</th><th>Trailer</th><th>Door</th><th>Time ' + chk.toLowerCase() + '</th><th>Initials</th><th>Conf #</th></tr></thead><tbody>' + rows + '</tbody></table>' +
-        '<footer>8501 State Hwy 45, Fort Smith, AR · Dock 479-651-0823</footer></section>';
+        '<footer>' + esc(joinDot(at.address, 'Dock ' + at.phone)) + '</footer></section>';
     };
     const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Dock sheet ' + d + '</title><style>' +
       '@page{size:letter landscape;margin:0.35in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
@@ -1968,6 +1985,7 @@
     const live = (appts || []).filter((a) => a.status !== 'CANCELLED').sort((x, y) => x.local_time.localeCompare(y.local_time));
     const v = (x) => x ? '<span class="pre">' + esc(x) + '</span>' : '';
     const printed = esc(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+    const at = siteInfo();
     const PER_PAGE = 14;   // portrait letter (v2.2.3): fits a clipboard
     const sheet = (dir) => {
       const list = live.filter((a) => a.direction === dir), isIn = dir === 'IN';
@@ -1977,12 +1995,12 @@
         '<td class="drv">' + v(a.actual_carrier) + '</td><td class="drv">' + v(a.driver_phone) + '</td><td class="drv">' + v(a.trailer_no) + '</td><td class="c door">' + v(a.door) + '</td></tr>').join('') +
         Array.from({ length: blanks }, (_, i) => '<tr class="walk"><td class="m">' + (i === 0 ? 'No appointment — write PO / SO here' : '') + '</td><td></td><td class="drv"></td><td class="drv"></td><td class="drv"></td><td class="door"></td></tr>').join('');
       return '<section class="pg ' + dir + '"><table><colgroup><col style="width:30%"><col style="width:9%"><col style="width:24%"><col style="width:15%"><col style="width:13%"><col style="width:9%"></colgroup>' +
-        '<thead><tr><td colspan="6" class="ban"><div class="ban-in"><div><div class="t1">Logistics Warehouse · ArcBest · 8501 State Hwy 45</div><div class="t2">' + (isIn ? 'INBOUND — Receiving' : 'OUTBOUND — Shipping') + '</div><div class="t4">Driver check-in</div></div>' +
-        '<div class="r"><div class="t3">' + esc(fmtD(d, true)) + '</div><div class="m2">' + list.length + ' ' + (isIn ? 'inbound' : 'outbound') + ' appointment' + (list.length === 1 ? '' : 's') + ' · Doors 34–41 · Printed ' + printed + '</div></div></div>' +
+        '<thead><tr><td colspan="6" class="ban"><div class="ban-in"><div><div class="t1">' + esc(joinDot('Logistics Warehouse · ArcBest', at.street)) + '</div><div class="t2">' + (isIn ? 'INBOUND — Receiving' : 'OUTBOUND — Shipping') + '</div><div class="t4">Driver check-in</div></div>' +
+        '<div class="r"><div class="t3">' + esc(fmtD(d, true)) + '</div><div class="m2">' + list.length + ' ' + (isIn ? 'inbound' : 'outbound') + ' appointment' + (list.length === 1 ? '' : 's') + (at.doors ? ' · ' + esc(at.doors) : '') + ' · Printed ' + printed + '</div></div></div>' +
         '<div class="how"><div class="dbox"><b>Drivers</b> — ' + (isIn ? 'delivering to us' : 'picking up from us') + '? Find your <b>PO / SO number</b> and fill in the shaded boxes: the trucking company you drive for (not the broker), your cell number and trailer number. Please print clearly.</div>' +
         '<div><b>Warehouse</b> — photo the driver\'s ID, write the dock door, then key it into the dock app (Checked in / At door).</div></div></td></tr>' +
         '<tr><th>PO / SO / BOL</th><th>Appt</th><th class="drv">Trucking company</th><th class="drv">Driver cell #</th><th class="drv">Trailer #</th><th class="c">Door</th></tr></thead><tbody>' + rows + '</tbody></table>' +
-        '<footer><span>Dock line 479-651-0823</span><span>' + (isIn ? 'INBOUND' : 'OUTBOUND') + ' sheet · key every check-in into the dock app before end of shift</span></footer></section>';
+        '<footer><span>Dock line ' + esc(at.phone) + '</span><span>' + (isIn ? 'INBOUND' : 'OUTBOUND') + ' sheet · key every check-in into the dock app before end of shift</span></footer></section>';
     };
     const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Driver check-in ' + d + '</title><style>' +
       '@page{size:letter portrait;margin:0.35in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
@@ -2381,6 +2399,7 @@
       '<div class="row-2"><div class="field"><label>Location name</label><input class="input" name="site_short" value="' + esc(s.site_short || '') + '" placeholder="Hwy 45"' + dis + '><div class="hint">Short name carriers pick from once there is more than one location.</div></div>' +
       (s.site_id !== 1 ? '<div class="field"><label>Taking bookings</label><label class="switch" style="margin-top:10px"><input type="checkbox" id="sActive" ' + (s.active ? 'checked' : '') + dis + '> Live for carriers</label><div class="hint">Off = only the team sees it. Turn on when the building is ready.</div></div>' : '<div></div>') + '</div>' +
       '<div class="field"><label>Site address</label><input class="input" name="site_address" value="' + esc(s.site_address) + '"' + dis + '></div>' +
+      '<div class="field"><label>Dock phone</label><input class="input" name="dock_phone" type="tel" maxlength="30" value="' + esc(s.dock_phone || '') + '"' + dis + '><div class="hint">Shown on the Dock TV, printed sheets and "call us" messages for this location. If the number is also in the arrival instructions, change it there too.</div></div>' +
       '<div class="row-2"><div class="field"><label>Map pin latitude</label><input class="input" name="site_lat" value="' + esc(s.site_lat) + '"' + dis + '></div>' +
       '<div class="field"><label>Map pin longitude</label><input class="input" name="site_lng" value="' + esc(s.site_lng) + '"' + dis + '></div></div>' +
       '<div class="hint" style="margin:-6px 0 12px">Where map and directions links point. In Google Maps, right-click the dock entrance to copy its coordinates.</div>' +

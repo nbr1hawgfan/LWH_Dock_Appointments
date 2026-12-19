@@ -121,15 +121,15 @@ function syncOne_(cal, a) {
   if (a.cal_event_id) { try { ev = cal.getEventById(a.cal_event_id); } catch (e) { ev = null; } }
   if (a.status === 'CANCELLED') { if (ev) ev.deleteEvent(); return ''; }
   var st = new Date(a.start_at), en = new Date(st.getTime() + (a.slot_minutes || 30) * 60000);
-  var title = (a.direction === 'IN' ? 'IN' : 'OUT') + ' · ' + carrier_(a) + ' · ' + a.ref_no +
+  var title = (Number(a.site_id || 1) !== 1 && a.site_short ? a.site_short + ' · ' : '') + (a.direction === 'IN' ? 'IN' : 'OUT') + ' · ' + carrier_(a) + ' · ' + a.ref_no +
     (a.door ? ' · Door ' + a.door : '') + (STATUS_[a.status] ? ' [' + STATUS_[a.status] + ']' : '');
   var desc = [dirName_(a.direction) + ' appointment ' + a.conf_no, 'PO/BOL: ' + a.ref_no, 'Trailer: ' + a.trailer_type + (a.trailer_no ? ' #' + a.trailer_no : ''),
     'Carrier: ' + carrierLong_(a) + (a.scac ? ' (' + a.scac + ')' : ''), 'Contact: ' + a.contact_name + (a.phone ? ' · ' + a.phone : ''),
     (a.driver_name || a.driver_phone) ? 'Driver: ' + [a.driver_name, a.driver_phone].filter(String).join(' · ') : '',
     a.email ? 'Email: ' + a.email : '', a.notes ? 'Carrier notes: ' + a.notes : '', a.team_notes ? 'Team notes: ' + a.team_notes : '',
     'Booked by: ' + (a.booked_by === 'carrier' ? 'carrier online' : a.booked_by)].filter(String).join('\n');
-  if (!ev) ev = cal.createEvent(title, st, en, { location: SITE_ADDRESS, description: desc });
-  else { ev.setTitle(title); ev.setTime(st, en); ev.setDescription(desc); ev.setLocation(SITE_ADDRESS); }
+  if (!ev) ev = cal.createEvent(title, st, en, { location: a.site_address || SITE_ADDRESS, description: desc });
+  else { ev.setTitle(title); ev.setTime(st, en); ev.setDescription(desc); ev.setLocation(a.site_address || SITE_ADDRESS); }
   try { ev.setColor(a.status === 'NO_SHOW' ? CalendarApp.EventColor.GRAY : a.direction === 'IN' ? CalendarApp.EventColor.BLUE : CalendarApp.EventColor.ORANGE); } catch (e) { /* optional */ }
   return ev.getId();
 }
@@ -146,6 +146,8 @@ function carrierLong_(a) {
 function fmtT_(t) { var p = String(t).split(':'), h = +p[0], ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return h + ':' + p[1] + ' ' + ap; }
 function baseUrl_(p) { return String(p.manage_url || p.app_url || '').split('?')[0]; }
 
+// v2.13.0 — footer address of the location the email is about (set by build_)
+var FOOT_ADDR_ = '';
 function shell_(title, color, inner, footer) {
   return '<!DOCTYPE html><html><body style="margin:0;padding:0;background:#F3F3F3;">' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F3F3F3;"><tr><td align="center" style="padding:20px 10px;">' +
@@ -158,7 +160,7 @@ function shell_(title, color, inner, footer) {
     '<tr><td style="padding:24px;font-family:Arial,Helvetica,sans-serif;font-size:17px;line-height:1.5;color:#1A1A1A;">' +
     '<div style="font-size:24px;font-weight:bold;margin-bottom:12px;">' + esc_(title) + '</div>' + inner + '</td></tr>' +
     '<tr><td style="background:' + DARK + ';padding:14px 24px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#C9D2E3;">' +
-    (footer || 'Logistics Warehouse, Inc. &middot; 8501 State Hwy 45, Fort Smith, AR 72916') + '</td></tr>' +
+    (footer || 'Logistics Warehouse, Inc. &middot; ' + esc_(FOOT_ADDR_ || SITE_ADDRESS)) + '</td></tr>' +
     '</table></td></tr></table></body></html>';
 }
 function rows_(pairs) {
@@ -220,7 +222,7 @@ function wmsEmail_(p) {
   var text = 'Loads to build - ' + p.pretty_date + '\n\nINBOUND (' + ins.length + ')\n' + ins.map(function (a) { return fmtT_(a.local_time) + '  ' + a.ref_no + '  ' + (shipTxt_(a.ship) ? shipTxt_(a.ship) + '  ' : '') + carrierLong_(a); }).join('\n') +
     '\n\nOUTBOUND (' + outs.length + ')\n' + outs.map(function (a) { return fmtT_(a.local_time) + '  ' + a.ref_no + '  ' + carrierLong_(a); }).join('\n');
   return {
-    subject: '[WMS] Loads to build - ' + p.pretty_date + ': ' + ins.length + ' inbound, ' + outs.length + ' outbound',
+    subject: '[WMS] ' + siteTag_(p) + 'Loads to build - ' + p.pretty_date + ': ' + ins.length + ' inbound, ' + outs.length + ' outbound',
     html: shell_('Loads to build in WMS', NAVY, '<p style="margin:0 0 4px;"><b>' + esc_(p.pretty_date) + '</b> &middot; ' + ins.length + ' inbound &middot; ' + outs.length + ' outbound</p>' +
       '<p style="margin:0;font-size:14px;color:#4A4A4A;">Appointment times, carriers and the PO/BOL numbers carriers entered. Attached: spreadsheet copy and a printable dock sheet (PDF, inbound and outbound pages with check-off boxes).' + (p.requested_by ? ' Sent by ' + esc_(p.requested_by) + '.' : '') + '</p>' +
       table('Inbound', ins, BLUE) + table('Outbound', outs, AMBER) + button_('Open dock board', baseUrl_(p) + '?view=board', DARK)),
@@ -242,6 +244,12 @@ function fmtPara_(para, size, bold, color, after) {
   para.setSpacingAfter(after).setSpacingBefore(0);
   return para;
 }
+// team emails: name the location in the subject, except Hwy 45
+function siteTag_(p) { return Number(p.site_id || 1) !== 1 && p.site_short ? p.site_short + ' - ' : ''; }
+function siteLine_(p) {
+  var doors = p.doors_label || (Number(p.site_id || 1) === 1 ? 'Doors 34–41' : '');
+  return (doors ? ' · ' + doors : '') + ' · Dock ' + (p.dock_phone || '479-651-0823');
+}
 function dockSheetPdf_(p) {
   var items = p.items || [];
   var doc = DocumentApp.create('LWH dock sheet ' + p.date);
@@ -255,7 +263,7 @@ function dockSheetPdf_(p) {
     head.setText('LOGISTICS WAREHOUSE · ARCBEST');
     fmtPara_(head, 8, true, NAVY, 0);
     fmtPara_(body.appendParagraph(d[1] + ' Dock Sheet — ' + p.pretty_date), 17, true, NAVY, 0);
-    fmtPara_(body.appendParagraph(list.length + ' load' + (list.length === 1 ? '' : 's') + (units ? ' · ' + units + ' units' : '') + ' · Doors 34–41 · Dock 479-651-0823'), 9, false, '#444444', 6);
+    fmtPara_(body.appendParagraph(list.length + ' load' + (list.length === 1 ? '' : 's') + (units ? ' · ' + units + ' units' : '') + siteLine_(p)), 9, false, '#444444', 6);
     var j = function (a, k) { return (a.ship || []).map(function (s) { return s[k]; }).filter(function (v) { return v !== '' && v != null; }).join(' / '); };
     var rows = [[d[2] + ' ✓', 'Time', 'PO / BOL', 'Origin', 'Model', 'Qty', 'Carrier', 'Trailer', 'Door', 'Time ' + d[2].toLowerCase(), 'Initials', 'Conf #']];
     list.forEach(function (a) {
@@ -291,6 +299,7 @@ function dockSheetPdf_(p) {
 
 // ---------------------------------------------------------------- templates
 function build_(kind, p) {
+  FOOT_ADDR_ = p.site_address || '';
   var color = p.direction === 'OUT' ? AMBER : BLUE;
   var arrive = '<p style="margin:14px 0 0;padding:12px 14px;background:#E8F0FA;border-left:4px solid ' + BLUE + ';font-size:15px;"><b>When you arrive:</b> ' + linkPhones_(p.instructions) + '</p>';
   var photo = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0 0;border:1px solid #E2E2E2;"><tr><td style="padding:0;">' +
@@ -298,7 +307,7 @@ function build_(kind, p) {
     '<tr><td style="background:' + NAVY + ';padding:7px 12px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#FFFFFF;">Logistics Warehouse &middot; ArcBest</td></tr>' +
     '<tr><td style="padding:10px 12px;border-top:3px solid ' + TEAL + ';font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#4A4A4A;">' +
     linkPhones_('Doors 34–41 are used for loading and unloading. Call 479-651-0823 for your door assignment. Paperwork may say 8501 State Hwy 45; we are the building just south of Americold.') + '</td></tr></table>';
-  arrive += photo;
+  if (Number(p.site_id || 1) === 1) arrive += photo;   // the photo and door numbers are the Hwy 45 building
   var manage = button_('Reschedule or cancel', p.manage_url) +
     '<p style="font-size:14px;color:#4A4A4A;margin:0;"><a href="' + mapsUrl_(p) + '" style="color:' + BLUE + ';">Directions to ' + esc_(p.site_address) + '</a></p>';
   var board = baseUrl_(p) + '?view=board';
@@ -330,7 +339,7 @@ function build_(kind, p) {
     case 'team_cancel':
       var lbl = kind === 'team_new' ? 'New' : kind === 'team_change' ? 'Rescheduled' : 'Cancelled';
       var c2 = kind === 'team_cancel' ? RED : kind === 'team_change' ? BLUE : GREEN;
-      return { subject: '[Dock] ' + lbl + ' ' + dirName_(p.direction).toLowerCase() + ': ' + p.carrier_name + ' - ' + p.pretty_date + ' ' + p.pretty_time + ' - ' + p.ref_no,
+      return { subject: '[Dock] ' + siteTag_(p) + lbl + ' ' + dirName_(p.direction).toLowerCase() + ': ' + p.carrier_name + ' - ' + p.pretty_date + ' ' + p.pretty_time + ' - ' + p.ref_no,
         html: shell_(lbl + ' ' + dirName_(p.direction).toLowerCase() + ' appointment', c2,
           (p.old_pretty ? '<p style="margin:0 0 10px;">Was <s>' + esc_(p.old_pretty) + '</s></p>' : '') +
           (kind === 'team_cancel' && p.cancel_reason ? '<p style="margin:0 0 10px;"><b>Reason:</b> ' + esc_(p.cancel_reason) + '</p>' : '') +
@@ -346,7 +355,7 @@ function build_(kind, p) {
       };
       var nIn = items.filter(function (a) { return a.direction === 'IN'; }).length;
       var lbl2 = p.label || 'Today';
-      return { subject: '[Dock] ' + lbl2 + ' ' + p.pretty_date + ': ' + nIn + ' inbound, ' + (items.length - nIn) + ' outbound',
+      return { subject: '[Dock] ' + siteTag_(p) + lbl2 + ' ' + p.pretty_date + ': ' + nIn + ' inbound, ' + (items.length - nIn) + ' outbound',
         html: shell_(lbl2 + '\'s dock schedule', NAVY, '<p style="margin:0 0 10px;">' + esc_(p.pretty_date) + ' &middot; <b>' + nIn + '</b> inbound &middot; <b>' + (items.length - nIn) + '</b> outbound</p>' +
           '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:2px solid ' + DARK + ';">' + items.map(tr).join('') + '</table>' +
           button_('Open dock board', baseUrl_(p) + '?view=board', DARK)),
