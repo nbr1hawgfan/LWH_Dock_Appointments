@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.13.1';
+  const VERSION = '2.14.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -1644,17 +1644,29 @@
     }
     return null;
   }
-  function uploadOrdersFile(file, p) {
+  // v2.14.0 — before anything is saved, checks what Replace would remove (orders not shipped yet that aren't in the file).
+  // If it would remove any, or the check fails, Add is preselected and Replace asks again.
+  async function uploadOrdersFile(file, p) {
+    let ck = null;
+    busy(true, 'Checking against the current list…');
+    try { const r = await trpc('appt_admin_orders_check', { p_rows: p.rows }); if (r && r.ok) ck = r; else if (r && r.error === 'not_allowed') { toast(r.message, true); return; } }
+    catch (e) { if (e.message === 'signed_out') return; } finally { busy(false); }
+    const drops = ck ? ck.drops : [], safe = !!ck && !drops.length, s_ = (n, w) => n + ' ' + w + (Number(n) === 1 ? '' : 's');
+    const warn = !ck ? '<div class="note bad" style="margin-top:12px"><b>Could not check this file against the current list.</b> Use Add unless you are sure this file has every open order.</div>'
+      : drops.length ? '<div class="note bad" style="margin-top:12px"><b>Replace would remove ' + s_(drops.length, 'open order') + ' (' + s_(ck.drop_units, 'unit') + ') that ' + (drops.length === 1 ? 'has' : 'have') + ' not shipped and ' + (drops.length === 1 ? 'is' : 'are') + ' not in this file.</b> If this file is from only one ArcBest group, use Add.' +
+        '<div style="max-height:150px;overflow:auto;margin-top:8px">' + drops.map((d) => '<div>' + esc(d.ref) + ' · ' + esc(d.dealer) + ' · ' + s_(d.units, 'unit') + '</div>').join('') + '</div></div>'
+      : '<p class="hint" style="margin-top:8px">' + s_(ck.new, 'new line') + '. Every open order on the current list is in this file, so Replace will not remove any.</p>';
     const units = p.rows.reduce((t, r) => t + Number(r.qty), 0), loads = new Set(p.rows.map((r) => r.arcbest_ref)).size;
     const m = modal('Open-orders list: ' + file.name, '<p>This is ArcBest\'s <b>open-orders list</b>: <b>' + p.rows.length + '</b> order lines, <b>' + units + '</b> units on <b>' + loads + '</b> loads.' +
       (p.bad.length ? ' ' + p.bad.length + ' row' + (p.bad.length === 1 ? '' : 's') + ' missing a ref, item or qty will be skipped.' : '') + '</p>' +
-      '<p class="hint" style="margin-top:8px">It updates the same list as the CFMoto Inventory app (Open Orders), which the outbound 801 checks, board, load window and load summary use.</p>' +
-      '<label class="switch" style="margin-top:12px"><input type="radio" name="omode" value="replace" checked> <b>Replace</b> the list with this file (the full rolling list)</label>' +
-      '<label class="switch" style="margin-top:6px"><input type="radio" name="omode" value="add"> <b>Add</b> to the current list (a file with only new orders)</label>',
+      '<p class="hint" style="margin-top:8px">It updates the same list as the CFMoto Inventory app (Open Orders), which the outbound 801 checks, board, load window and load summary use.</p>' + warn +
+      '<label class="switch" style="margin-top:12px"><input type="radio" name="omode" value="replace"' + (safe ? ' checked' : '') + '> <b>Replace</b> the list with this file (the full rolling list)</label>' +
+      '<label class="switch" style="margin-top:6px"><input type="radio" name="omode" value="add"' + (safe ? '' : ' checked') + '> <b>Add</b> to the current list (a file with only new orders)</label>',
       '<button class="btn btn-ghost" type="button" id="uoX">Cancel</button><button class="btn btn-red" type="button" id="uoGo">Upload open orders</button>');
     $('#uoX', m.el).onclick = m.close;
     $('#uoGo', m.el).onclick = async () => {
-      const mode = ($('input[name=omode]:checked', m.el) || {}).value || 'replace';
+      const mode = ($('input[name=omode]:checked', m.el) || {}).value || 'add';
+      if (mode === 'replace' && !safe && !confirm(ck ? 'Remove ' + s_(drops.length, 'open order') + ' (' + s_(ck.drop_units, 'unit') + ') that ' + (drops.length === 1 ? 'is' : 'are') + ' not in this file?' : 'This file could not be checked. Replace the whole list anyway?')) return;
       busy(true, 'Uploading open orders…');
       try {
         const r = await trpc('appt_admin_orders_upload', { p_file: file.name, p_mode: mode, p_rows: p.rows });

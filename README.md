@@ -116,7 +116,7 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - SQL: `supabase/migrations/20261216b_appt_refusal_log.sql`.
 
 ## Outbound open orders + staging sheets (v2.4.0)
-- Outbound bookings are checked against ArcBest's open-orders list (the "Orders Submitted Rolling" sheet uploaded in the CFMoto inventory app or on the Shipments page). Both apps take ArcBest's two layouts (Arcbest Ref / Load ID, or 801 Numbers / LD Number) and fix swapped Email / Phone (v2.13.1); change both parsers together.
+- Outbound bookings are checked against ArcBest's open-orders list (the "Orders Submitted Rolling" sheet uploaded in the CFMoto inventory app or on the Shipments page). Both apps take ArcBest's two layouts (Arcbest Ref / Load ID, or 801 Numbers / LD Number) and fix swapped Email / Phone (v2.13.1); change both parsers together. Before saving, the dock app lists the unshipped orders Replace would remove; if there are any, Add is preselected and Replace asks again (v2.14.0, `appt_admin_orders_check`).
   As a carrier types the 801 number they see "found: 4 units going to St. Cloud, MN", nothing if it isn't on the list
   (since 2026-12-16; the list always lags new orders), or the existing one-truck-per-order stop. Carriers see only the unit count and city/state.
 - Board cards for outbound loads show where they're going and how many units, plus a **CA units** flag.
