@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.14.0';
+  const VERSION = '2.14.1';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -1613,7 +1613,7 @@
     const COLS = { arcbestref: 'arcbest_ref', '801numbers': 'arcbest_ref', '801number': 'arcbest_ref', '801no': 'arcbest_ref', '801ref': 'arcbest_ref', '801': 'arcbest_ref',
       loadid: 'load_id', ldnumber: 'load_id', ldnumbers: 'load_id', ldno: 'load_id', ld: 'load_id', loadnumber: 'load_id', orderno: 'order_no', ordernumber: 'order_no', customer: 'dealer', address: 'address', city: 'city', state: 'state',
       zipcode: 'zip', zip: 'zip', phone: 'phone', email: 'email', abfcomments: 'comments', comments: 'comments', productshortcode: 'item_number', item: 'item_number', qty: 'qty', quantity: 'qty',
-      unitdesc: 'unit_desc', unitdescription: 'unit_desc', shippingzip: 'ship_zip', shipzip: 'ship_zip' };
+      status: 'order_status', orderstatus: 'order_status', unitdesc: 'unit_desc', unitdescription: 'unit_desc', shippingzip: 'ship_zip', shipzip: 'ship_zip' };
     const clean = (v) => String(v ?? '').replace(/_x000D_/gi, '').replace(/\r/g, '').trim();
     // v2.13.1 — ArcBest's two groups lay the sheet out differently; one also swaps Email and Phone on many rows
     const isPhone = (v) => /^[\d\s().+-]{10,}$/.test(v || '');
