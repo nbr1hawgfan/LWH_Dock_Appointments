@@ -27,7 +27,9 @@ const CAL_ID = 'c_9d6e701ea3c5be07a1e615b0974baf1d13e78f3c40ff22d99bf3b51a152546
 const SITE_ADDRESS = '8501 State Hwy 45, Fort Smith, AR 72916';
 const KEY_FOR_SETUP = 'PASTE_MAILER_KEY_HERE';
 
-const NAVY = '#0D2E4A', DARK = '#071A2B', BLUE = '#1F7F6B', TEAL = '#3CAF96', AMBER = '#A85F00', GREEN = '#1E7B3C', RED = '#9E0E26';
+// v3.1.0 — white, gray and black like the app. Red only for a cancelled appointment or a problem.
+// Inbound = white box, outbound = black box, each with its arrow and word.
+const INK = '#16181B', GRAY = '#565D64', LINE = '#E1E4E7', PAGE = '#F5F6F7', RED = '#A61B14';
 
 function saveKey_() {
   if (KEY_FOR_SETUP && KEY_FOR_SETUP.indexOf('PASTE') !== 0) PropertiesService.getScriptProperties().setProperty('APPT_GAS_KEY', KEY_FOR_SETUP);
@@ -147,44 +149,45 @@ function fmtT_(t) { var p = String(t).split(':'), h = +p[0], ap = h >= 12 ? 'PM'
 function baseUrl_(p) { return String(p.manage_url || p.app_url || '').split('?')[0]; }
 
 // v2.13.0 — footer address of the location the email is about (set by build_)
-var FOOT_ADDR_ = '';
+var FOOT_ADDR_ = '', BASE_ = '';   // BASE_ = the app's web address, for the logo
 function shell_(title, color, inner, footer) {
-  return '<!DOCTYPE html><html><body style="margin:0;padding:0;background:#F3F3F3;">' +
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F3F3F3;"><tr><td align="center" style="padding:20px 10px;">' +
-    '<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background:#FFFFFF;border:1px solid #E2E2E2;">' +
-    '<tr><td style="background:' + NAVY + ';padding:18px 24px;font-family:Arial,Helvetica,sans-serif;color:#FFFFFF;">' +
-    '<div style="font-size:22px;font-weight:bold;">Logistics Warehouse</div>' +
-    '<div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;margin-top:2px;">Dock Appointments &middot; ArcBest</div></td></tr>' +
-    '<tr><td style="background:' + TEAL + ';height:4px;font-size:0;line-height:0;">&nbsp;</td></tr>' +
-    '<tr><td style="background:' + color + ';height:4px;font-size:0;line-height:0;">&nbsp;</td></tr>' +
-    '<tr><td style="padding:24px;font-family:Arial,Helvetica,sans-serif;font-size:17px;line-height:1.5;color:#1A1A1A;">' +
-    '<div style="font-size:24px;font-weight:bold;margin-bottom:12px;">' + esc_(title) + '</div>' + inner + '</td></tr>' +
-    '<tr><td style="background:' + DARK + ';padding:14px 24px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#C9D2E3;">' +
+  var logo = (BASE_ || 'https://schedule.logisticswarehouse.net/') + 'assets/img/logo.png';
+  return '<!DOCTYPE html><html><body style="margin:0;padding:0;background:' + PAGE + ';">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:' + PAGE + ';"><tr><td align="center" style="padding:20px 10px;">' +
+    '<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background:#FFFFFF;border:1px solid ' + LINE + ';border-radius:10px;">' +
+    '<tr><td style="padding:16px 24px;border-bottom:1px solid ' + LINE + ';"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>' +
+    '<td style="padding-right:12px;"><img src="' + esc_(logo) + '" width="56" alt="" style="display:block;width:56px;height:auto;border:0;"></td>' +
+    '<td style="font-family:Arial,Helvetica,sans-serif;color:' + INK + ';"><div style="font-size:19px;font-weight:bold;">Logistics Warehouse</div>' +
+    '<div style="font-size:14px;color:' + GRAY + ';margin-top:2px;">Dock Appointments &middot; ArcBest</div></td></tr></table></td></tr>' +
+    '<tr><td style="padding:24px;font-family:Arial,Helvetica,sans-serif;font-size:17px;line-height:1.5;color:' + INK + ';">' +
+    '<div style="font-size:24px;font-weight:bold;margin-bottom:12px;color:' + color + ';">' + esc_(title) + '</div>' + inner + '</td></tr>' +
+    '<tr><td style="padding:14px 24px;border-top:1px solid ' + LINE + ';font-family:Arial,Helvetica,sans-serif;font-size:13px;color:' + GRAY + ';">' +
     (footer || 'Logistics Warehouse, Inc. &middot; ' + esc_(FOOT_ADDR_ || SITE_ADDRESS)) + '</td></tr>' +
     '</table></td></tr></table></body></html>';
 }
 function rows_(pairs) {
-  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #E2E2E2;margin:12px 0;">' +
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #E1E4E7;margin:12px 0;">' +
     pairs.filter(function (p) { return p[1]; }).map(function (p) {
-      return '<tr><td style="padding:9px 0;border-bottom:1px solid #EDEDED;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#767676;width:38%;">' + esc_(p[0]) +
-        '</td><td style="padding:9px 0;border-bottom:1px solid #EDEDED;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;color:#1A1A1A;">' + esc_(p[1]) + '</td></tr>';
+      return '<tr><td style="padding:9px 0;border-bottom:1px solid #E1E4E7;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#565D64;width:38%;">' + esc_(p[0]) +
+        '</td><td style="padding:9px 0;border-bottom:1px solid #E1E4E7;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;color:#16181B;">' + esc_(p[1]) + '</td></tr>';
     }).join('') + '</table>';
 }
-function button_(label, url, color) {
-  return '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0;"><tr><td style="background:' + (color || NAVY) + ';">' +
-    '<a href="' + esc_(url) + '" style="display:inline-block;padding:14px 26px;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;color:#FFFFFF;text-decoration:none;text-transform:uppercase;letter-spacing:1px;">' + esc_(label) + '</a></td></tr></table>';
+function button_(label, url) {
+  return '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0;"><tr><td style="background:' + INK + ';border-radius:7px;">' +
+    '<a href="' + esc_(url) + '" style="display:inline-block;padding:14px 26px;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;color:#FFFFFF;text-decoration:none;">' + esc_(label) + '</a></td></tr></table>';
 }
-function whenBox_(p, color) {
-  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 6px;"><tr><td style="border-left:6px solid ' + color + ';background:#F3F6FB;padding:14px 16px;font-family:Arial,Helvetica,sans-serif;">' +
-    '<div style="font-size:13px;color:#4A4A4A;text-transform:uppercase;letter-spacing:1px;">' + dirName_(p.direction) + ' appointment &middot; Confirmation</div>' +
-    '<div style="font-size:30px;font-weight:bold;letter-spacing:3px;color:' + NAVY + ';">' + esc_(p.conf_no) + '</div>' +
-    '<div style="font-size:20px;font-weight:bold;margin-top:4px;">' + esc_(p.pretty_date) + ' at ' + esc_(p.pretty_time) + '</div></td></tr></table>';
+function whenBox_(p, off) {   // off = cancelled: gray box
+  var out = p.direction === 'OUT' && !off, fg = out ? '#FFFFFF' : off ? GRAY : INK;
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 6px;"><tr><td bgcolor="' + (out ? INK : off ? PAGE : '#FFFFFF') + '" style="border:2px solid ' + (off ? LINE : INK) + ';border-radius:8px;background:' + (out ? INK : off ? PAGE : '#FFFFFF') + ';padding:14px 18px;font-family:Arial,Helvetica,sans-serif;color:' + fg + ';">' +
+    '<div style="font-size:16px;font-weight:bold;color:' + fg + ';">' + (p.direction === 'OUT' ? '&uarr; Outbound &middot; picking up from us' : '&darr; Inbound &middot; delivering to us') + '</div>' +
+    '<div style="font-size:21px;font-weight:bold;margin-top:6px;color:' + fg + ';">' + esc_(p.pretty_date) + ' at ' + esc_(p.pretty_time) + '</div>' +
+    '<div style="font-size:15px;margin-top:6px;color:' + fg + ';">Confirmation <b style="font-size:22px;letter-spacing:2px;">' + esc_(p.conf_no) + '</b></div></td></tr></table>';
 }
 function details_(p) {
   return rows_([['PO / BOL', p.ref_no], ['Trailer', p.trailer_type + (p.trailer_no ? ' #' + p.trailer_no : '')], ['Carrier', p.carrier_name + (p.scac ? ' (' + p.scac + ')' : '')],
     ['Contact', p.contact_name], ['Phone', p.phone], ['Email', p.email], ['Notes', p.notes], ['Location', p.site_address]]);
 }
-function linkPhones_(t) { return esc_(t).replace(/\(?\b\d{3}\)?[-.\s]?\d{3}[-.\s]\d{4}\b/g, function (m) { return '<a href="tel:+1' + m.replace(/\D/g, '') + '" style="color:' + BLUE + ';font-weight:bold;">' + m + '</a>'; }); }
+function linkPhones_(t) { return esc_(t).replace(/\(?\b\d{3}\)?[-.\s]?\d{3}[-.\s]\d{4}\b/g, function (m) { return '<a href="tel:+1' + m.replace(/\D/g, '') + '" style="color:' + INK + ';font-weight:bold;">' + m + '</a>'; }); }
 function mapsUrl_(p) { return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(p.map_q || p.site_address); }
 function textOf_(p, lead) {
   return lead + '\n\nConfirmation: ' + p.conf_no + '\n' + dirName_(p.direction) + ' - ' + p.pretty_date + ' at ' + p.pretty_time +
@@ -207,13 +210,13 @@ function shipTxt_(list) { return (list || []).map(function (s) { return [s.origi
 function wmsEmail_(p) {
   var items = p.items || [];
   var ins = items.filter(function (a) { return a.direction === 'IN'; }), outs = items.filter(function (a) { return a.direction === 'OUT'; });
-  var th = function (t) { return '<td style="padding:8px;background:' + DARK + ';color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:bold;text-transform:uppercase;letter-spacing:.5px;">' + t + '</td>'; };
-  var td = function (v, b) { return '<td style="padding:8px;border-bottom:1px solid #E2E2E2;font-family:Arial,Helvetica,sans-serif;font-size:15px;' + (b ? 'font-weight:bold;' : '') + '">' + esc_(v) + '</td>'; };
-  var table = function (title, list, color) {
-    return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:bold;margin:18px 0 6px;color:' + color + ';">' + title + ' (' + list.length + ')</div>' +
-      (list.length ? '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #E2E2E2;"><tr>' + th('Time') + th('PO / BOL') + th('Origin / Model / Qty') + th('Carrier') + th('Trailer') + th('Conf #') + '</tr>' +
+  var th = function (t) { return '<td style="padding:8px;border-bottom:2px solid ' + INK + ';color:' + INK + ';font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:bold;">' + t + '</td>'; };
+  var td = function (v, b) { return '<td style="padding:8px;border-bottom:1px solid #E1E4E7;font-family:Arial,Helvetica,sans-serif;font-size:15px;' + (b ? 'font-weight:bold;' : '') + '">' + esc_(v) + '</td>'; };
+  var table = function (title, list) {
+    return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:bold;margin:18px 0 6px;color:' + INK + ';">' + title + ' (' + list.length + ')</div>' +
+      (list.length ? '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #E1E4E7;"><tr>' + th('Time') + th('PO / BOL') + th('Origin / Model / Qty') + th('Carrier') + th('Trailer') + th('Conf #') + '</tr>' +
         list.map(function (a) { return '<tr>' + td(fmtT_(a.local_time), true) + td(a.ref_no, true) + td(shipTxt_(a.ship) || 'No shipment info', !!shipTxt_(a.ship)) + td(carrierLong_(a) + (a.scac ? ' (' + a.scac + ')' : '')) + td(a.trailer_type + (a.trailer_no ? ' #' + a.trailer_no : '')) + td(a.conf_no) + '</tr>'; }).join('') + '</table>'
-        : '<p style="margin:0;color:#767676;font-size:15px;">None booked.</p>');
+        : '<p style="margin:0;color:#565D64;font-size:15px;">None booked.</p>');
   };
   var sj = function (a, k) { return (a.ship || []).map(function (s) { return s[k]; }).join('; '); };
   var csv = [['Date', 'Time', 'Direction', 'PO/BOL', 'Origin', 'Model', 'Qty', 'Carrier', 'SCAC', 'Trailer type', 'Trailer #', 'Confirmation', 'Status', 'Notes', 'Actual carrier']].concat(items.map(function (a) {
@@ -223,9 +226,9 @@ function wmsEmail_(p) {
     '\n\nOUTBOUND (' + outs.length + ')\n' + outs.map(function (a) { return fmtT_(a.local_time) + '  ' + a.ref_no + '  ' + carrierLong_(a); }).join('\n');
   return {
     subject: '[WMS] ' + siteTag_(p) + 'Loads to build - ' + p.pretty_date + ': ' + ins.length + ' inbound, ' + outs.length + ' outbound',
-    html: shell_('Loads to build in WMS', NAVY, '<p style="margin:0 0 4px;"><b>' + esc_(p.pretty_date) + '</b> &middot; ' + ins.length + ' inbound &middot; ' + outs.length + ' outbound</p>' +
-      '<p style="margin:0;font-size:14px;color:#4A4A4A;">Appointment times, carriers and the PO/BOL numbers carriers entered. Attached: spreadsheet copy and a printable dock sheet (PDF, inbound and outbound pages with check-off boxes).' + (p.requested_by ? ' Sent by ' + esc_(p.requested_by) + '.' : '') + '</p>' +
-      table('Inbound', ins, BLUE) + table('Outbound', outs, AMBER) + button_('Open dock board', baseUrl_(p) + '?view=board', DARK)),
+    html: shell_('Loads to build in WMS', INK, '<p style="margin:0 0 4px;"><b>' + esc_(p.pretty_date) + '</b> &middot; ' + ins.length + ' inbound &middot; ' + outs.length + ' outbound</p>' +
+      '<p style="margin:0;font-size:14px;color:#565D64;">Appointment times, carriers and the PO/BOL numbers carriers entered. Attached: spreadsheet copy and a printable dock sheet (PDF, inbound and outbound pages with check-off boxes).' + (p.requested_by ? ' Sent by ' + esc_(p.requested_by) + '.' : '') + '</p>' +
+      table('&darr; Inbound', ins) + table('&uarr; Outbound', outs) + button_('Open dock board', baseUrl_(p) + '?view=board')),
     text: text,
     attach: [Utilities.newBlob('\ufeff' + csv, 'text/csv', 'LWH-ArcBest-loads-' + p.date + '.csv')].concat(safePdf_(p)),
   };
@@ -260,9 +263,9 @@ function dockSheetPdf_(p) {
     var list = items.filter(function (a) { return a.direction === d[0]; });
     var units = 0; list.forEach(function (a) { (a.ship || []).forEach(function (s) { units += Number(s.qty || 0); }); });
     var head = i === 0 ? body.getParagraphs()[0] : body.appendParagraph('');
-    head.setText('LOGISTICS WAREHOUSE · ARCBEST');
-    fmtPara_(head, 8, true, NAVY, 0);
-    fmtPara_(body.appendParagraph(d[1] + ' Dock Sheet — ' + p.pretty_date), 17, true, NAVY, 0);
+    head.setText('Logistics Warehouse · ArcBest');
+    fmtPara_(head, 8, true, INK, 0);
+    fmtPara_(body.appendParagraph((d[0] === 'IN' ? '↓ ' : '↑ ') + d[1] + ' Dock Sheet — ' + p.pretty_date), 17, true, INK, 0);
     fmtPara_(body.appendParagraph(list.length + ' load' + (list.length === 1 ? '' : 's') + (units ? ' · ' + units + ' units' : '') + siteLine_(p)), 9, false, '#444444', 6);
     var j = function (a, k) { return (a.ship || []).map(function (s) { return s[k]; }).filter(function (v) { return v !== '' && v != null; }).join(' / '); };
     var rows = [[d[2] + ' ✓', 'Time', 'PO / BOL', 'Origin', 'Model', 'Qty', 'Carrier', 'Trailer', 'Door', 'Time ' + d[2].toLowerCase(), 'Initials', 'Conf #']];
@@ -280,9 +283,9 @@ function dockSheetPdf_(p) {
         var cell = row.getCell(c2);
         cell.setPaddingTop(3).setPaddingBottom(3).setPaddingLeft(3).setPaddingRight(3).setVerticalAlignment(DocumentApp.VerticalAlignment.CENTER);
         var tx = cell.editAsText().setFontFamily('Arial').setFontSize(r ? 9 : 8);
-        if (r === 0) { cell.setBackgroundColor(NAVY); tx.setForegroundColor('#FFFFFF').setBold(true); }
+        if (r === 0) { cell.setBackgroundColor(d[0] === 'IN' ? '#E1E4E7' : INK); tx.setForegroundColor(d[0] === 'IN' ? INK : '#FFFFFF').setBold(true); }
         else {
-          if (r % 2 === 0) cell.setBackgroundColor('#F3F6F8');
+          if (r % 2 === 0) cell.setBackgroundColor('#F5F6F7');
           tx.setBold(c2 === 1 || c2 === 2);
           if (c2 === 0) tx.setFontSize(16);
         }
@@ -299,78 +302,75 @@ function dockSheetPdf_(p) {
 
 // ---------------------------------------------------------------- templates
 function build_(kind, p) {
-  FOOT_ADDR_ = p.site_address || '';
-  var color = p.direction === 'OUT' ? AMBER : BLUE;
-  var arrive = '<p style="margin:14px 0 0;padding:12px 14px;background:#E8F0FA;border-left:4px solid ' + BLUE + ';font-size:15px;"><b>When you arrive:</b> ' + linkPhones_(p.instructions) + '</p>';
-  var photo = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0 0;border:1px solid #E2E2E2;"><tr><td style="padding:0;">' +
+  FOOT_ADDR_ = p.site_address || ''; BASE_ = baseUrl_(p);
+  var arrive = '<p style="margin:14px 0 0;padding:12px 14px;background:' + PAGE + ';border-radius:8px;font-size:15px;"><b>When you arrive:</b> ' + linkPhones_(p.instructions) + '</p>';
+  var photo = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0 0;border:1px solid #E1E4E7;"><tr><td style="padding:0;">' +
     '<img src="' + esc_(baseUrl_(p) + 'assets/img/entrance.jpg?v=3') + '" width="550" alt="Logistics Warehouse - ArcBest dock doors" style="display:block;width:100%;max-width:550px;height:auto;border:0;"></td></tr>' +
-    '<tr><td style="background:' + NAVY + ';padding:7px 12px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#FFFFFF;">Logistics Warehouse &middot; ArcBest</td></tr>' +
-    '<tr><td style="padding:10px 12px;border-top:3px solid ' + TEAL + ';font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#4A4A4A;">' +
+    '<tr><td style="padding:10px 12px;border-top:1px solid ' + LINE + ';font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#565D64;">' +
     linkPhones_('Doors 34–41 are used for loading and unloading. Call 479-651-0823 for your door assignment. Paperwork may say 8501 State Hwy 45; we are the building just south of Americold.') + '</td></tr></table>';
   if (Number(p.site_id || 1) === 1) arrive += photo;   // the photo and door numbers are the Hwy 45 building
   var manage = button_('Reschedule or cancel', p.manage_url) +
-    '<p style="font-size:14px;color:#4A4A4A;margin:0;"><a href="' + mapsUrl_(p) + '" style="color:' + BLUE + ';">Directions to ' + esc_(p.site_address) + '</a></p>';
+    '<p style="font-size:14px;color:#565D64;margin:0;"><a href="' + mapsUrl_(p) + '" style="color:' + INK + ';">Directions to ' + esc_(p.site_address) + '</a></p>';
   var board = baseUrl_(p) + '?view=board';
   var by = p.booked_by && p.booked_by !== 'carrier' ? ' (booked by ' + p.booked_by + ')' : ' (booked online)';
 
   switch (kind) {
     case 'confirm':
       return { subject: 'Confirmed: ' + dirName_(p.direction) + ' appointment ' + p.conf_no + ' - ' + p.pretty_date + ' ' + p.pretty_time,
-        html: shell_('Your appointment is confirmed', GREEN, '<p style="margin:0 0 10px;">Thank you, ' + esc_(p.contact_name) + '. Your dock appointment is booked.</p>' + whenBox_(p, color) + details_(p) + arrive + manage),
+        html: shell_('Your appointment is confirmed', INK, '<p style="margin:0 0 10px;">Thank you, ' + esc_(p.contact_name) + '. Your dock appointment is booked.</p>' + whenBox_(p) + details_(p) + arrive + manage),
         text: textOf_(p, 'Your dock appointment is confirmed.'), ics: ics_(p) };
     case 'reschedule':
       return { subject: 'Rescheduled: ' + p.conf_no + ' now ' + p.pretty_date + ' ' + p.pretty_time,
-        html: shell_('Your appointment was moved', BLUE, '<p style="margin:0 0 10px;">' + (p.by_team ? 'Logistics Warehouse moved your appointment.' : 'Your appointment was rescheduled.') +
-          (p.old_pretty ? ' It was <s>' + esc_(p.old_pretty) + '</s>.' : '') + '</p>' + whenBox_(p, color) + details_(p) + arrive + manage),
+        html: shell_('Your appointment was moved', INK, '<p style="margin:0 0 10px;">' + (p.by_team ? 'Logistics Warehouse moved your appointment.' : 'Your appointment was rescheduled.') +
+          (p.old_pretty ? ' It was <s>' + esc_(p.old_pretty) + '</s>.' : '') + '</p>' + whenBox_(p) + details_(p) + arrive + manage),
         text: textOf_(p, 'Your appointment was moved' + (p.old_pretty ? ' from ' + p.old_pretty : '') + '.'), ics: ics_(p) };
     case 'cancel':
       return { subject: 'Cancelled: ' + dirName_(p.direction) + ' appointment ' + p.conf_no,
         html: shell_('Appointment cancelled', RED, '<p style="margin:0 0 10px;">' + (p.by_team ? 'Logistics Warehouse cancelled this appointment.' : 'Your appointment has been cancelled.') + '</p>' +
-          whenBox_(p, '#999999') + rows_([['PO / BOL', p.ref_no], ['Carrier', p.carrier_name], ['Reason', p.cancel_reason]]) +
+          whenBox_(p, true) + rows_([['PO / BOL', p.ref_no], ['Carrier', p.carrier_name], ['Reason', p.cancel_reason]]) +
           button_('Book a new time', baseUrl_(p))),
         text: textOf_(p, 'This appointment has been cancelled.' + (p.cancel_reason ? ' Reason: ' + p.cancel_reason : '')), ics: ics_(p, true) };
     case 'reminder':
       return { subject: 'Reminder: ' + dirName_(p.direction) + ' appointment ' + p.conf_no + ' - ' + p.pretty_date + ' ' + p.pretty_time,
-        html: shell_('Appointment reminder', color, '<p style="margin:0 0 10px;">This is a reminder of your upcoming dock appointment.</p>' + whenBox_(p, color) + details_(p) + arrive +
+        html: shell_('Appointment reminder', INK, '<p style="margin:0 0 10px;">This is a reminder of your upcoming dock appointment.</p>' + whenBox_(p) + details_(p) + arrive +
           '<p style="font-size:15px;">Can\'t make it? Please reschedule or cancel so the time can go to another carrier.</p>' + manage),
         text: textOf_(p, 'Reminder of your upcoming dock appointment.') };
     case 'team_new':
     case 'team_change':
     case 'team_cancel':
       var lbl = kind === 'team_new' ? 'New' : kind === 'team_change' ? 'Rescheduled' : 'Cancelled';
-      var c2 = kind === 'team_cancel' ? RED : kind === 'team_change' ? BLUE : GREEN;
+      var c2 = kind === 'team_cancel' ? RED : INK;
       return { subject: '[Dock] ' + siteTag_(p) + lbl + ' ' + dirName_(p.direction).toLowerCase() + ': ' + p.carrier_name + ' - ' + p.pretty_date + ' ' + p.pretty_time + ' - ' + p.ref_no,
         html: shell_(lbl + ' ' + dirName_(p.direction).toLowerCase() + ' appointment', c2,
           (p.old_pretty ? '<p style="margin:0 0 10px;">Was <s>' + esc_(p.old_pretty) + '</s></p>' : '') +
           (kind === 'team_cancel' && p.cancel_reason ? '<p style="margin:0 0 10px;"><b>Reason:</b> ' + esc_(p.cancel_reason) + '</p>' : '') +
-          whenBox_(p, color) + details_(p) + '<p style="font-size:13px;color:#767676;margin:0;">' + esc_(by) + '</p>' + button_('Open dock board', board, DARK)),
+          whenBox_(p, kind === 'team_cancel') + details_(p) + '<p style="font-size:13px;color:#565D64;margin:0;">' + esc_(by) + '</p>' + button_('Open dock board', board)),
         text: lbl + ' ' + dirName_(p.direction) + ' appointment ' + p.conf_no + by + '\n' + p.pretty_date + ' at ' + p.pretty_time + '\nPO/BOL ' + p.ref_no + '\nCarrier ' + p.carrier_name + '\n' + board };
     case 'daily':
       var items = p.items || [];
       var tr = function (a) {
-        var c = a.direction === 'OUT' ? AMBER : BLUE;
-        return '<tr><td style="padding:9px 8px;border-bottom:1px solid #EDEDED;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:bold;white-space:nowrap;">' + fmtT_(a.local_time) + '</td>' +
-          '<td style="padding:9px 8px;border-bottom:1px solid #EDEDED;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:bold;color:' + c + ';">' + (a.direction === 'IN' ? 'IN' : 'OUT') + '</td>' +
-          '<td style="padding:9px 8px;border-bottom:1px solid #EDEDED;font-family:Arial,Helvetica,sans-serif;font-size:15px;">' + esc_(carrierLong_(a)) + '<br><span style="font-size:13px;color:#4A4A4A;">' + esc_(a.ref_no) + ' &middot; ' + esc_(a.trailer_type) + '</span></td></tr>';
+        return '<tr><td style="padding:9px 8px;border-bottom:1px solid #E1E4E7;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:bold;white-space:nowrap;">' + fmtT_(a.local_time) + '</td>' +
+          '<td style="padding:9px 8px;border-bottom:1px solid #E1E4E7;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:bold;white-space:nowrap;color:' + INK + ';">' + (a.direction === 'IN' ? '&darr; In' : '&uarr; Out') + '</td>' +
+          '<td style="padding:9px 8px;border-bottom:1px solid #E1E4E7;font-family:Arial,Helvetica,sans-serif;font-size:15px;">' + esc_(carrierLong_(a)) + '<br><span style="font-size:13px;color:#565D64;">' + esc_(a.ref_no) + ' &middot; ' + esc_(a.trailer_type) + '</span></td></tr>';
       };
       var nIn = items.filter(function (a) { return a.direction === 'IN'; }).length;
       var lbl2 = p.label || 'Today';
       return { subject: '[Dock] ' + siteTag_(p) + lbl2 + ' ' + p.pretty_date + ': ' + nIn + ' inbound, ' + (items.length - nIn) + ' outbound',
-        html: shell_(lbl2 + '\'s dock schedule', NAVY, '<p style="margin:0 0 10px;">' + esc_(p.pretty_date) + ' &middot; <b>' + nIn + '</b> inbound &middot; <b>' + (items.length - nIn) + '</b> outbound</p>' +
-          '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:2px solid ' + DARK + ';">' + items.map(tr).join('') + '</table>' +
-          button_('Open dock board', baseUrl_(p) + '?view=board', DARK)),
+        html: shell_(lbl2 + '\'s dock schedule', INK, '<p style="margin:0 0 10px;">' + esc_(p.pretty_date) + ' &middot; <b>' + nIn + '</b> inbound &middot; <b>' + (items.length - nIn) + '</b> outbound</p>' +
+          '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:2px solid ' + INK + ';">' + items.map(tr).join('') + '</table>' +
+          button_('Open dock board', baseUrl_(p) + '?view=board')),
         text: 'Dock schedule ' + p.pretty_date + '\n\n' + items.map(function (a) { return fmtT_(a.local_time) + '  ' + a.direction + '  ' + carrierLong_(a) + '  ' + a.ref_no; }).join('\n') };
   }
   if (kind === 'wms') return wmsEmail_(p);
   if (kind === 'alert') {   // TLand sync watch (APP02 -> TLand)
     if (p.recovered) return { subject: '[Dock] TLand sync is running again',
-      html: shell_('TLand sync is running again', GREEN, '<p style="margin:0 0 10px;">The dock appointment sync to TLand on APP02 completed successfully. It had stopped after ' + esc_(p.down_since || '') + '.</p>' +
-        (p.msg ? '<p style="font-size:14px;color:#4A4A4A;margin:0;">' + esc_(p.msg) + '</p>' : '')),
+      html: shell_('TLand sync is running again', INK, '<p style="margin:0 0 10px;">The dock appointment sync to TLand on APP02 completed successfully. It had stopped after ' + esc_(p.down_since || '') + '.</p>' +
+        (p.msg ? '<p style="font-size:14px;color:#565D64;margin:0;">' + esc_(p.msg) + '</p>' : '')),
       text: 'TLand sync is running again. It had stopped after ' + (p.down_since || '') + '.' };
     return { subject: '[Dock] TLand sync has not run since ' + (p.last_ok || '?'),
       html: shell_('TLand sync has stopped', RED, '<p style="margin:0 0 10px;">The dock appointment sync to TLand on APP02 has not finished a run in over ' + esc_(String(p.minutes || 60)) + ' minutes.</p>' +
         rows_([['Last good run', p.last_ok], ['Last failed run', p.last_fail], ['Last error', p.msg]]) +
-        '<p style="font-size:14px;color:#4A4A4A;margin:12px 0 0;">Check on APP02: Task Scheduler &rarr; <b>LWH Appt Sync to TLand</b>, and the newest line in C:\\Scripts\\ApptSync-TLand\\logs. You will get one more email when it runs again.</p>'),
+        '<p style="font-size:14px;color:#565D64;margin:12px 0 0;">Check on APP02: Task Scheduler &rarr; <b>LWH Appt Sync to TLand</b>, and the newest line in C:\\Scripts\\ApptSync-TLand\\logs. You will get one more email when it runs again.</p>'),
       text: 'TLand sync has not finished a run since ' + (p.last_ok || '?') + '. Last error: ' + (p.msg || 'none') + '. Check Task Scheduler (LWH Appt Sync to TLand) and C:\\Scripts\\ApptSync-TLand\\logs on APP02.' };
   }
   throw new Error('Unknown email kind: ' + kind);

@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '3.0.0';
+  const VERSION = '3.1.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -1998,14 +1998,14 @@
     const kv = (k, v) => v ? '<div><span>' + k + '</span><b>' + esc(v) + '</b></div>' : '';
     const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Photo record ' + esc(a.conf_no) + '</title><style>' +
       '@page{size:letter portrait;margin:0.4in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
-      'header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:4px solid #3CAF96;padding-bottom:6px;margin-bottom:10px}' +
-      '.t1{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#0D2E4A;font-weight:bold}.t2{font-size:22px;font-weight:bold;color:#0D2E4A}.r{text-align:right;font-size:11px;color:#444}' +
+      'header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #16181B;padding-bottom:6px;margin-bottom:10px}' +
+      '.t1{font-size:12px;color:#16181B;font-weight:bold}.t2{font-size:22px;font-weight:bold;color:#16181B}.r{text-align:right;font-size:11px;color:#444}' +
       '.kv{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 14px;font-size:12px;margin-bottom:12px}.kv span{display:block;color:#666;font-size:10px;text-transform:uppercase;letter-spacing:.4px}' +
       '.dmg-flag{background:#fde7ea;color:#9E0E26;border:1px solid #9E0E26;padding:6px 10px;font-weight:bold;font-size:12px;margin-bottom:10px}' +
       '.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{margin:0;break-inside:avoid;page-break-inside:avoid;border:1px solid #ccc;padding:6px}figure.dmg{border:2px solid #9E0E26}' +
       'img{width:100%;height:3.3in;object-fit:contain;background:#f2f2f2;display:block}figcaption{font-size:11px;margin-top:4px}' +
       'footer{margin-top:12px;font-size:10px;color:#555;border-top:1px solid #ccc;padding-top:6px}.sig{display:flex;gap:40px;margin-top:18px;font-size:12px}' +
-      '.bar{position:sticky;top:0;background:#0D2E4A;color:#fff;padding:10px;text-align:center}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
+      '.bar{position:sticky;top:0;background:#16181B;color:#fff;padding:10px;text-align:center}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
       '@media print{.bar{display:none}}@media screen{body{background:#ddd}.pg{background:#fff;width:8.5in;margin:14px auto;padding:0.4in;box-shadow:0 2px 8px rgba(0,0,0,.2)}}' +
       '</style></head><body><div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()">Close</button></div><div class="pg">' +
       '<header><div><div class="t1">Logistics Warehouse · Dock photo record</div><div class="t2">' + (a.direction === 'IN' ? 'Inbound' : 'Outbound') + ' · ' + esc(a.ref_no) + '</div></div>' +
@@ -2043,7 +2043,7 @@
           '<td>' + esc(carrierOf(a)) + (a.actual_carrier ? '<br><span class="m">booked by ' + esc(a.carrier_name) + '</span>' : (a.scac ? ' <span class="m">(' + esc(a.scac) + ')</span>' : '')) + '</td><td>' + esc(a.trailer_type) + (a.trailer_no ? '<br><span class="m">#' + esc(a.trailer_no) + '</span>' : '') + '</td>' +
           '<td class="c">' + esc(a.door || '') + '</td><td></td><td></td><td class="m">' + esc(a.conf_no) + '</td></tr>';
       }).join('') : '<tr><td colspan="12" class="none">No ' + title.toLowerCase() + ' appointments booked.</td></tr>';
-      return '<section class="pg"><header><div><div class="t1">Logistics Warehouse · ArcBest</div><div class="t2">' + title + ' Dock Sheet</div></div>' +
+      return '<section class="pg ' + dir + '"><header><div><div class="t1">Logistics Warehouse · ArcBest</div><div class="t2">' + (dir === 'IN' ? '↓ ' : '↑ ') + title + ' Dock Sheet</div></div>' +
         '<div class="r"><div class="t3">' + esc(fmtD(d, true)) + '</div><div class="m">' + list.length + ' load' + (list.length === 1 ? '' : 's') + (units ? ' · ' + units + ' units' : '') + (at.doors ? ' · ' + esc(at.doors) : '') + ' · Printed ' + esc(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</div></div></header>' +
         '<table><thead><tr><th class="ck">' + chk + ' ✓</th><th>Time</th><th>PO / BOL</th><th>Origin</th><th>Model</th><th>Qty</th><th>Carrier</th><th>Trailer</th><th>Door</th><th>Time ' + chk.toLowerCase() + '</th><th>Initials</th><th>Conf #</th></tr></thead><tbody>' + rows + '</tbody></table>' +
         '<footer>' + esc(joinDot(at.address, 'Dock ' + at.phone)) + '</footer></section>';
@@ -2051,14 +2051,14 @@
     const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Dock sheet ' + d + '</title><style>' +
       '@page{size:letter landscape;margin:0.35in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.pg{page-break-after:always;break-after:page;padding:0}.pg:last-child{page-break-after:auto;break-after:auto}' +
-      'header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:4px solid #3CAF96;padding-bottom:6px;margin-bottom:8px}' +
-      '.t1{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#0D2E4A;font-weight:bold}.t2{font-size:24px;font-weight:bold;color:#0D2E4A}.r{text-align:right}.t3{font-size:16px;font-weight:bold}' +
-      'table{width:100%;border-collapse:collapse;font-size:11.5px}th{background:#0D2E4A;color:#fff;text-align:left;padding:6px 5px;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px}' +
-      'td{border-bottom:1px solid #999;padding:7px 5px;height:30px;vertical-align:middle}tbody tr:nth-child(even) td{background:#F3F6F8}' +
+      'header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #16181B;padding-bottom:6px;margin-bottom:8px}' +
+      '.t1{font-size:12px;color:#16181B;font-weight:bold}.t2{font-size:24px;font-weight:bold;color:#16181B}.r{text-align:right}.t3{font-size:16px;font-weight:bold}' +
+      'table{width:100%;border-collapse:collapse;font-size:11.5px}th{background:#16181B;color:#fff;text-align:left;padding:6px 5px;font-size:11px}.IN th{background:#fff;color:#16181B;border-bottom:2px solid #16181B}' +
+      'td{border-bottom:1px solid #999;padding:7px 5px;height:30px;vertical-align:middle}tbody tr:nth-child(even) td{background:#F5F5F5}' +
       '.ck{width:58px;text-align:center}.box{display:inline-block;width:18px;height:18px;border:2px solid #111}.b{font-weight:bold}.c{text-align:center}.m{color:#555;font-size:10px}' +
       'th:nth-child(10),td:nth-child(10){width:80px}th:nth-child(11),td:nth-child(11){width:62px}th:nth-child(9),td:nth-child(9){width:46px}' +
       '.none{text-align:center;color:#777;padding:30px}footer{margin-top:8px;font-size:10px;color:#555}' +
-      '.bar{position:sticky;top:0;background:#0D2E4A;color:#fff;padding:10px;text-align:center;font-family:Arial}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
+      '.bar{position:sticky;top:0;background:#16181B;color:#fff;padding:10px;text-align:center;font-family:Arial}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
       '@media print{.bar{display:none}}@media screen{body{background:#ddd}.pg{background:#fff;width:11in;min-height:8.5in;margin:14px auto;padding:0.35in;box-shadow:0 2px 8px rgba(0,0,0,.2)}}' +
       '</style></head><body><div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()">Close</button></div>' +
       page('IN', 'Inbound', 'Arrived') + page('OUT', 'Outbound', 'Loaded') +
@@ -2068,7 +2068,7 @@
     w.document.open(); w.document.write(html); w.document.close();
   }
 
-  // Driver check-in sheets: one for INBOUND (receiving, blue) and one for OUTBOUND (shipping, orange), never on the same page.
+  // Driver check-in sheets: one for INBOUND (receiving, white heading) and one for OUTBOUND (shipping, solid black heading), never on the same page.
   // Drivers find their PO/SO number and fill the shaded boxes (trucking company, cell #, trailer #); warehouse writes the dock door.
   function printCheckinSheet(d, appts) {
     const live = (appts || []).filter((a) => a.status !== 'CANCELLED').sort((x, y) => x.local_time.localeCompare(y.local_time));
@@ -2084,7 +2084,7 @@
         '<td class="drv">' + v(a.actual_carrier) + '</td><td class="drv">' + v(a.driver_phone) + '</td><td class="drv">' + v(a.trailer_no) + '</td><td class="c door">' + v(a.door) + '</td></tr>').join('') +
         Array.from({ length: blanks }, (_, i) => '<tr class="walk"><td class="m">' + (i === 0 ? 'No appointment — write PO / SO here' : '') + '</td><td></td><td class="drv"></td><td class="drv"></td><td class="drv"></td><td class="door"></td></tr>').join('');
       return '<section class="pg ' + dir + '"><table><colgroup><col style="width:30%"><col style="width:9%"><col style="width:24%"><col style="width:15%"><col style="width:13%"><col style="width:9%"></colgroup>' +
-        '<thead><tr><td colspan="6" class="ban"><div class="ban-in"><div><div class="t1">' + esc(joinDot('Logistics Warehouse · ArcBest', at.street)) + '</div><div class="t2">' + (isIn ? 'INBOUND — Receiving' : 'OUTBOUND — Shipping') + '</div><div class="t4">Driver check-in</div></div>' +
+        '<thead><tr><td colspan="6" class="ban"><div class="ban-in"><div><div class="t1">' + esc(joinDot('Logistics Warehouse · ArcBest', at.street)) + '</div><div class="t2">' + (isIn ? '↓ INBOUND — Receiving' : '↑ OUTBOUND — Shipping') + '</div><div class="t4">Driver check-in</div></div>' +
         '<div class="r"><div class="t3">' + esc(fmtD(d, true)) + '</div><div class="m2">' + list.length + ' ' + (isIn ? 'inbound' : 'outbound') + ' appointment' + (list.length === 1 ? '' : 's') + (at.doors ? ' · ' + esc(at.doors) : '') + ' · Printed ' + printed + '</div></div></div>' +
         '<div class="how"><div class="dbox"><b>Drivers</b> — ' + (isIn ? 'delivering to us' : 'picking up from us') + '? Find your <b>PO / SO number</b> and fill in the shaded boxes: the trucking company you drive for (not the broker), your cell number and trailer number. Please print clearly.</div>' +
         '<div><b>Warehouse</b> — photo the driver\'s ID, write the dock door, then key it into the dock app (Checked in / At door).</div></div></td></tr>' +
@@ -2094,17 +2094,17 @@
     const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Driver check-in ' + d + '</title><style>' +
       '@page{size:letter portrait;margin:0.35in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.pg{page-break-after:always;break-after:page}.pg:last-child{page-break-after:auto;break-after:auto}' +
-      '.IN{--c:#0D2E4A;--c2:#2A8C77;--sh:#E6F4F0}.OUT{--c:#B4530A;--c2:#D97A1E;--sh:#FDEEDD}' +
+      '.pg{--sh:#EDEEF0}.IN{--c:#fff;--t:#16181B}.OUT{--c:#16181B;--t:#fff}' +
       'table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:11.5px}thead{display:table-header-group}tr{page-break-inside:avoid;break-inside:avoid}' +
-      'td.ban{border:0;padding:0 0 6px;height:auto}.ban-in{display:flex;justify-content:space-between;align-items:flex-end;background:var(--c);color:#fff;padding:8px 12px;margin-bottom:6px}' +
-      '.t1{font-size:9px;letter-spacing:1.5px;text-transform:uppercase;opacity:.85}.t2{font-size:24px;font-weight:bold;letter-spacing:1px}.t4{font-size:12px;text-transform:uppercase;letter-spacing:1px;opacity:.9}' +
+      'td.ban{border:0;padding:0 0 6px;height:auto}.ban-in{display:flex;justify-content:space-between;align-items:flex-end;background:var(--c);color:var(--t);border:3px solid #16181B;padding:8px 12px;margin-bottom:6px}' +
+      '.t1{font-size:10.5px}.t2{font-size:24px;font-weight:bold;letter-spacing:1px}.t4{font-size:13px}' +
       '.r{text-align:right}.t3{font-size:17px;font-weight:bold}.m2{font-size:10px;opacity:.9}' +
-      '.how{display:flex;gap:10px;font-size:10.5px}.how div{flex:1;padding:5px 8px;border:1px solid #999}.how .dbox{background:var(--sh);border-color:var(--c2)}' +
-      'th{background:var(--c);color:#fff;text-align:left;padding:6px 5px;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;border:1px solid var(--c)}th.drv{background:var(--c2);border-color:var(--c2)}' +
-      'tbody td{border:1px solid #888;padding:3px 5px;height:0.56in;vertical-align:middle;overflow:hidden}td.drv{background:var(--sh)}td.door{border-left:2px solid var(--c)}' +
-      '.b{font-weight:bold}.c{text-align:center}.m{color:#555;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.walk .m{white-space:normal;line-height:1.25}.sm{font-size:10px;color:#333}.po{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.po.long{font-size:12px}.pre{font-size:13px;font-weight:bold;color:#0D2E4A}.door .pre{font-size:18px}' +
+      '.how{display:flex;gap:10px;font-size:10.5px}.how div{flex:1;padding:5px 8px;border:1px solid #999}.how .dbox{background:var(--sh);border-color:#16181B}' +
+      'th{background:var(--c);color:var(--t);text-align:left;padding:6px 5px;font-size:11px;border:1px solid #16181B;border-bottom-width:2px}' +
+      'tbody td{border:1px solid #888;padding:3px 5px;height:0.56in;vertical-align:middle;overflow:hidden}td.drv{background:var(--sh)}td.door{border-left:2px solid #16181B}' +
+      '.b{font-weight:bold}.c{text-align:center}.m{color:#555;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.walk .m{white-space:normal;line-height:1.25}.sm{font-size:10px;color:#333}.po{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.po.long{font-size:12px}.pre{font-size:13px;font-weight:bold;color:#16181B}.door .pre{font-size:18px}' +
       'footer{margin-top:6px;font-size:10px;color:#555;display:flex;justify-content:space-between}' +
-      '.bar{position:sticky;top:0;background:#0D2E4A;color:#fff;padding:10px;text-align:center;font-family:Arial;z-index:2}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
+      '.bar{position:sticky;top:0;background:#16181B;color:#fff;padding:10px;text-align:center;font-family:Arial;z-index:2}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
       '@media print{.bar{display:none}}@media screen{body{background:#ddd}.pg{background:#fff;width:8.5in;min-height:11in;margin:14px auto;padding:0.35in;box-shadow:0 2px 8px rgba(0,0,0,.2)}}' +
       '</style></head><body><div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()">Close</button></div>' +
       sheet('IN') + sheet('OUT') +
@@ -2145,7 +2145,7 @@
       const units = isOut ? list.reduce((t, a) => t + (a.order && a.order.found ? Number(a.order.units) || 0 : 0), 0) : list.reduce((t, a) => t + (a.ship || []).reduce((u, x) => u + (Number(x.qty) || 0), 0), 0);
       return '<section class="pg ' + (isOut ? 'out' : 'in') + '"><table><colgroup>' + (isOut ? '<col style="width:9%"><col style="width:19%"><col style="width:23%"><col style="width:37%"><col style="width:6%"><col style="width:6%">'
         : '<col style="width:9%"><col style="width:29%"><col style="width:17%"><col style="width:33%"><col style="width:6%"><col style="width:6%">') + '</colgroup><thead><tr><td colspan="6" class="hd">' +
-        '<div class="ban"><div><div class="t1">Logistics Warehouse · ArcBest' + (site ? ' · ' + site : '') + '</div><div class="t2">' + (isOut ? 'OUTBOUND' : 'INBOUND') + ' load summary</div></div>' +
+        '<div class="ban"><div><div class="t1">Logistics Warehouse · ArcBest' + (site ? ' · ' + site : '') + '</div><div class="t2">' + (isOut ? '↑ OUTBOUND' : '↓ INBOUND') + ' load summary</div></div>' +
         '<div class="r"><div class="t3">' + esc(fmtD(d, true)) + '</div><div class="m2">' + list.length + ' load' + (list.length === 1 ? '' : 's') + (units ? ' · ' + units + ' units' : '') + ' · Printed ' + printed + '</div></div></div>' +
         '</td></tr><tr><th>Appt</th><th>' + (isOut ? 'Order # / carrier' : 'PO / SO / carrier') + '</th><th>' + (isOut ? 'Ship to' : 'Origin') + '</th><th>Units on the load</th><th class="c">Qty</th><th class="c">Door</th></tr></thead><tbody>' +
         list.map(isOut ? outRow : inRow).join('') + '</tbody></table></section>';
@@ -2154,13 +2154,13 @@
       '@page{size:letter portrait;margin:0.35in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.pg{page-break-after:always;break-after:page}.pg:last-child{page-break-after:auto;break-after:auto}' +
       'table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:11.5px}thead{display:table-header-group}tr{page-break-inside:avoid;break-inside:avoid}' +
-      'td.hd{border:0;padding:0 0 6px}.ban{display:flex;justify-content:space-between;align-items:flex-end;color:#fff;padding:8px 12px}.in .ban,.in th{background:#0D2E4A;border-color:#0D2E4A}.out .ban,.out th{background:#B4530A;border-color:#B4530A}' +
-      '.t1{font-size:9px;letter-spacing:1.5px;text-transform:uppercase;opacity:.9}.t2{font-size:22px;font-weight:bold;letter-spacing:.5px}.r{text-align:right}.t3{font-size:16px;font-weight:bold}.m2{font-size:10px;opacity:.95}' +
-      'th{color:#fff;text-align:left;padding:5px 6px;font-size:10px;text-transform:uppercase;letter-spacing:.3px;border:1px solid}' +
+      'td.hd{border:0;padding:0 0 6px}.ban{display:flex;justify-content:space-between;align-items:flex-end;border:3px solid #16181B;padding:8px 12px}.in .ban,.in th{background:#fff;color:#16181B}.out .ban,.out th{background:#16181B;color:#fff}' +
+      '.t1{font-size:10.5px}.t2{font-size:22px;font-weight:bold;letter-spacing:.5px}.r{text-align:right}.t3{font-size:16px;font-weight:bold}.m2{font-size:10px;opacity:.95}' +
+      'th{text-align:left;padding:5px 6px;font-size:10.5px;border:1px solid #16181B;border-bottom-width:2px}' +
       'tbody td{border:1px solid #999;padding:4px 6px;vertical-align:top;overflow:hidden;overflow-wrap:anywhere}tbody tr:nth-child(even) td{background:#F5F5F5}' +
       '.tm{font-weight:bold;white-space:nowrap}.ref{font-size:12.5px;white-space:nowrap}.sm{font-size:9.5px;color:#444}.it{line-height:1.35}.c{text-align:center}.u{font-size:14px;font-weight:bold}.dr{font-size:16px;font-weight:bold}' +
-      '.stt{font-size:8.5px;font-weight:bold;text-transform:uppercase;color:#555;margin-top:2px}.ca{display:inline-block;background:#B4530A;color:#fff;font-size:8.5px;font-weight:bold;padding:0 4px}.miss{color:#8A5300;font-weight:bold;font-size:10.5px}' +
-      '.bar{position:sticky;top:0;background:#0D2E4A;color:#fff;padding:10px;text-align:center;font-family:Arial;z-index:2}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
+      '.stt{font-size:8.5px;font-weight:bold;text-transform:uppercase;color:#555;margin-top:2px}.ca{display:inline-block;background:#16181B;color:#fff;font-size:8.5px;font-weight:bold;padding:0 4px}.miss{color:#7A4900;font-weight:bold;font-size:10.5px}' +
+      '.bar{position:sticky;top:0;background:#16181B;color:#fff;padding:10px;text-align:center;font-family:Arial;z-index:2}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
       '@media print{.bar{display:none}}@media screen{body{background:#ddd}.pg{background:#fff;width:8.5in;min-height:11in;margin:14px auto;padding:0.35in;box-shadow:0 2px 8px rgba(0,0,0,.2)}}' +
       '</style></head><body><div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()">Close</button></div>' +
       sect('IN') + sect('OUT') + '<script>setTimeout(function(){window.print()},400)<\/script></body></html>';
@@ -2184,7 +2184,7 @@
       const rows = units.map((l, i) => '<tr><td class="c n">' + (i + 1) + '</td><td class="b">' + esc(l.item) + '</td><td>' + esc(l.model) + (/california/i.test(l.ship_to) ? ' <span class="ca">CA ONLY</span>' : '') + '</td><td class="w"></td><td class="w"></td><td class="ck"></td><td class="ck"></td></tr>').join('') +
         Array.from({ length: blanks }, (_, i) => '<tr><td class="c n">' + (units.length + i + 1) + '</td><td></td><td></td><td class="w"></td><td class="w"></td><td class="ck"></td><td class="ck"></td></tr>').join('');
       return '<div class="ld"><table><colgroup><col style="width:5%"><col style="width:17%"><col style="width:34%"><col style="width:20%"><col style="width:10%"><col style="width:7%"><col style="width:7%"></colgroup><thead><tr><td colspan="7" class="hd">' +
-        '<div class="ban"><div><div class="t1">Logistics Warehouse · ArcBest · Outbound staging</div><div class="t2">Order ' + esc(a.ref_no) + '</div></div>' +
+        '<div class="ban"><div><div class="t1">Logistics Warehouse · ArcBest · ↑ Outbound staging</div><div class="t2">Order ' + esc(a.ref_no) + '</div></div>' +
         '<div class="r"><div class="t3">' + esc(fmtD(a.local_date, true)) + ' · ' + fmtT(a.local_time) + '</div><div class="m2">' + esc(carrierOf(a)) + (a.door ? ' · Door ' + esc(a.door) : '') + ' · Printed ' + printed + '</div></div></div>' +
         (o.found
           ? '<div class="info"><div><span class="k">Ship to</span><b>' + esc(o.dealer || '') + '</b><br>' + esc(o.address || '') + ', ' + esc([o.city, o.state].filter(Boolean).join(', ')) + ' ' + esc(o.zip || '') + (o.comments ? '<div class="sm">' + esc(o.comments) + '</div>' : '') + '</div>' +
@@ -2204,16 +2204,16 @@
       '@page{size:letter portrait;margin:0.35in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.pg{page-break-after:always;break-after:page}.pg:last-child{page-break-after:auto;break-after:auto}' +
       'table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px}thead{display:table-header-group}tr{page-break-inside:avoid;break-inside:avoid}' +
-      'td.hd{border:0;padding:0 0 6px}.ban{display:flex;justify-content:space-between;align-items:flex-end;background:#B4530A;color:#fff;padding:8px 12px;margin-bottom:6px}' +
-      '.t1{font-size:9px;letter-spacing:1.5px;text-transform:uppercase;opacity:.9}.t2{font-size:26px;font-weight:bold;letter-spacing:1px}.r{text-align:right}.t3{font-size:16px;font-weight:bold}.m2{font-size:10px;opacity:.95}' +
+      'td.hd{border:0;padding:0 0 6px}.ban{display:flex;justify-content:space-between;align-items:flex-end;background:#16181B;color:#fff;padding:8px 12px;margin-bottom:6px}' +
+      '.t1{font-size:10.5px}.t2{font-size:26px;font-weight:bold;letter-spacing:1px}.r{text-align:right}.t3{font-size:16px;font-weight:bold}.m2{font-size:10px;opacity:.95}' +
       '.info{display:flex;gap:10px;font-size:12.5px}.info>div{border:1px solid #999;padding:6px 9px}.info>div:first-child{flex:1}.info .tot{width:1.3in;text-align:center}.k{display:block;font-size:9px;text-transform:uppercase;letter-spacing:1px;color:#666}.big{font-size:30px;font-weight:bold;line-height:1}.sm{font-size:10px;color:#444;margin-top:2px}' +
-      '.cabox{margin-top:6px;border:2px solid #B4530A;background:#FDEEDD;padding:6px 9px;font-weight:bold;font-size:12.5px}' +
-      'th{background:#B4530A;color:#fff;text-align:left;padding:6px 5px;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;border:1px solid #B4530A}' +
-      'tbody td{border:1px solid #888;padding:3px 6px;height:0.42in;vertical-align:middle;overflow:hidden}td.w{background:#FDF6EE}td.ck{text-align:center}.c{text-align:center}.n{color:#666}.b{font-weight:bold}' +
-      '.ca{display:inline-block;background:#B4530A;color:#fff;font-size:9px;font-weight:bold;padding:1px 5px;margin-left:4px}' +
+      '.cabox{margin-top:6px;border:3px solid #16181B;background:#fff;padding:6px 9px;font-weight:bold;font-size:12.5px}' +
+      'th{background:#16181B;color:#fff;text-align:left;padding:6px 5px;font-size:11px;border:1px solid #16181B}' +
+      'tbody td{border:1px solid #888;padding:3px 6px;height:0.42in;vertical-align:middle;overflow:hidden}td.w{background:#F5F5F5}td.ck{text-align:center}.c{text-align:center}.n{color:#666}.b{font-weight:bold}' +
+      '.ca{display:inline-block;background:#16181B;color:#fff;font-size:9px;font-weight:bold;padding:1px 5px;margin-left:4px}' +
       '.sign{display:flex;justify-content:space-between;margin-top:14px;font-size:12px}' +
       '.two .ld{height:4.95in;overflow:hidden}.two tbody td{height:0.34in}.two .sign{margin-top:8px}.cut{border-top:1px dashed #999;margin:0.12in 0 0.16in}' +
-      '.bar{position:sticky;top:0;background:#0D2E4A;color:#fff;padding:10px;text-align:center;font-family:Arial;z-index:2}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
+      '.bar{position:sticky;top:0;background:#16181B;color:#fff;padding:10px;text-align:center;font-family:Arial;z-index:2}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
       '@media print{.bar{display:none}}@media screen{body{background:#ddd}.pg{background:#fff;width:8.5in;min-height:11in;margin:14px auto;padding:0.35in;box-shadow:0 2px 8px rgba(0,0,0,.2)}}' +
       '</style></head><body><div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()">Close</button></div>' +
       pages.join('') + '<script>setTimeout(function(){window.print()},400)<\/script></body></html>';

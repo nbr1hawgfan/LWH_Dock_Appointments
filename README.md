@@ -27,14 +27,14 @@ Info is remembered on the device for the next booking. Carriers can reschedule o
 Changing the appointment length never moves existing bookings; the overlap check keeps a 30-min booking from being double-booked by new 20-min slots.
 
 ## Changing the colors
-Edit the four variables at the top of `assets/css/app.css` (`--red` = main band (ArcBest Deep Blue #0D2E4A), `--teal` = accent (ArcBest Teal #3CAF96), `--black` = nav bar, `--accent` = link/text teal).
+App: the variables at the top of `assets/css/app.css` and `assets/css/clean.css`. Emails: the color line near the top of `gas/Code.gs`. Printed sheets: the `<style>` text in each `print...` function in `assets/js/app.js`.
 
 ## Email + calendar setup (one time)
 `gas/Code.gs` goes into **two** Apps Script projects (same file):
 1. **Email** — script.google.com signed in as **tjennings@logistics-warehouse.com** → new project → paste `gas/Code.gs` → set `KEY_FOR_SETUP` → run **`setup()`**. Emails come from this account.
 2. **Calendar** — script.google.com signed in as **administrator@logisticswarehouse.net** (owns the dock calendar) → new project → paste the same file → set `KEY_FOR_SETUP` → run **`setupCalendar()`**.
 
-Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
+Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase. After an email change, paste the new `gas/Code.gs` over the old one in the **Email** project and save; the key and the timer stay as they are, so nothing has to be run again.
 
 ## Trailer photos — storage (v1.9.0)
 - The app shrinks every photo to 1600px (about 220 KB) and also saves a 360px thumbnail (about 20 KB). The board grid shows the thumbnails; tap one to see the full photo.
@@ -57,7 +57,7 @@ White, gray and black on every screen (team and carrier). Styles live in `assets
 - **Doors:** each door shows once, even when it is set up for both inbound and outbound. A door still holding a load from an earlier day turns amber.
 - **Dock Board, phones:** menu along the bottom (Board / Book / Search / More). Loads still to work come first; finished loads and open times are one tap away. Tap the "on site / late / doors" line for the week, counts, doors and printing. Tap the date to jump to another day. Each phone/PC remembers Both / Inbound / Outbound.
 - **Typing on iPhones:** every box is 16px or larger (iPhones zoom the page on anything smaller). Tapping outside a window no longer closes it once something was typed. Capitals and phone formatting keep the cursor in place (`retype`). Windows fill the screen with the main button always showing.
-- The Dock TV stays dark so it reads across the dock, with the same status colors. Printed sheets and emails still use the earlier colors.
+- The Dock TV stays dark so it reads across the dock, with the same status colors. Printed sheets and emails match (v3.1.0): inbound has a white heading or box, outbound a solid black one, so they stay easy to tell apart on a black-and-white printer.
 
 ## Load summary (v2.7.0)
 - Board **Print load summary** (replaces the board's "Print staging sheets"): one quick-glance page for the day's inbound loads and
