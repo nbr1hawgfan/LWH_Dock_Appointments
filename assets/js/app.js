@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '3.3.0';
+  const VERSION = '3.4.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -1418,11 +1418,14 @@
       (a.notes ? '<dt>Carrier notes</dt><dd>' + esc(a.notes) + '</dd>' : '') + (a.cancel_reason && a.status === 'CANCELLED' ? '<dt>Cancel reason</dt><dd>' + esc(a.cancel_reason) + '</dd>' : '') +
       (a.arrived_at ? '<dt>Checked in</dt><dd>' + esc(fmtStamp(a.arrived_at)) + '</dd>' : '') + (a.done_at ? '<dt>Done</dt><dd>' + esc(fmtStamp(a.done_at)) + '</dd>' : '') + '</dl>' +
       '<div class="lbl-sm" style="margin-top:14px">Driver check-in</div>' +
-      '<div class="field"><label>Trucking company (actual carrier, if different from the booking)</label><input class="input" id="mAct" autocomplete="off" autocorrect="off" spellcheck="false" value="' + esc(a.actual_carrier || '') + '" placeholder="' + esc(a.carrier_name) + '"></div>' +
-      '<div class="row-2"><div class="field"><label>Driver name</label><input class="input" id="mDrv" autocomplete="off" autocorrect="off" spellcheck="false" value="' + esc(a.driver_name || '') + '"></div>' +
-      '<div class="field"><label>Driver phone</label><input class="input" id="mDph" type="tel" inputmode="tel" autocomplete="off" value="' + esc(a.driver_phone || '') + '"></div></div>' +
-      '<div class="row-2"><div class="field"><label>Trailer #</label><input class="input" id="mTrl" autocomplete="off" autocorrect="off" spellcheck="false" value="' + esc(a.trailer_no) + '" autocapitalize="characters"></div>' +
-      '<div class="field"><label>Dock door</label><select class="input" id="mDoor"' + (isSched() ? ' disabled' : '') + '>' + doorOptions(a.direction, a.door) + '</select></div></div>' +
+      // v3.4.0 — must-capture boxes first (trucking company, then trailer / seal, then door); driver name and phone are optional
+      '<div class="field"><label for="mAct">Trucking company <span class="req-note">needed before Done</span></label><input class="input" id="mAct" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" value="' + esc(a.actual_carrier || '') + '" placeholder="Name on the truck">' +
+      (a.carrier_name ? '<button class="btn btn-ghost same-btn" type="button" id="mSame"' + (a.actual_carrier ? ' hidden' : '') + '><span>Same as booking: <b>' + esc(a.carrier_name) + '</b></span></button>' : '') + '</div>' +
+      '<div class="row-2 keep2"><div class="field"><label for="mTrl">Trailer #</label><input class="input" id="mTrl" autocomplete="off" autocorrect="off" spellcheck="false" value="' + esc(a.trailer_no) + '" autocapitalize="characters"></div>' +
+      '<div class="field"><label for="mSeal">Seal #</label><input class="input" id="mSeal"' + (ed ? '' : ' disabled') + ' autocomplete="off" autocorrect="off" spellcheck="false" value="' + esc(a.seal_no || '') + '" autocapitalize="characters"></div></div>' +
+      '<div class="field"><label for="mDoor">Dock door</label><select class="input" id="mDoor"' + (isSched() ? ' disabled' : '') + '>' + doorOptions(a.direction, a.door) + '</select></div>' +
+      '<div class="row-2 keep2"><div class="field"><label for="mDrv">Driver name</label><input class="input" id="mDrv" autocomplete="off" autocorrect="off" spellcheck="false" value="' + esc(a.driver_name || '') + '" autocapitalize="words" placeholder="Optional"></div>' +
+      '<div class="field"><label for="mDph">Driver phone</label><input class="input" id="mDph" type="tel" inputmode="tel" autocomplete="off" value="' + esc(a.driver_phone || '') + '" placeholder="Optional"></div></div>' +
       '<div class="field"><label>Team notes (not shown to carrier)</label><textarea class="input" id="mNotes" rows="2">' + esc(a.team_notes || '') + '</textarea></div>' +
       (isSched() ? '<div class="status-btns" style="margin-top:14px">' + (a.status === 'BOOKED' ? '<button class="btn btn-black" type="button" id="mMove2">Move to a different time</button><button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">✕ Cancel load</button>'
         : a.status === 'CANCELLED' ? '' : '<div class="hint">This load is already with the dock team. To change it, call ' + linkPhones(siteInfo(a.site_id).phone) + '.</div>') :
@@ -1441,9 +1444,18 @@
     $('#mDph').addEventListener('input', (e) => retype(e.target, fmtPhone));
     $('#mTrl').addEventListener('input', (e) => retype(e.target, upper));
     const ph = wirePhotos(a, m, ed);
+    // Trucking company is the one must-have: everything else still saves without it, but a load can't be marked Done (v3.4.0)
+    const act = $('#mAct'), same = $('#mSame', m.el);
+    const actChanged = () => { if (same) same.hidden = !!act.value.trim(); if (act.value.trim()) act.classList.remove('need'); };
+    act.addEventListener('input', actChanged);
+    if (same) same.onclick = () => { act.value = a.carrier_name; act.dispatchEvent(new Event('input', { bubbles: true })); };
     const save = async (extra) => {
       const p = Object.assign({ door: $('#mDoor').value, team_notes: $('#mNotes').value, trailer_no: $('#mTrl').value,
-        actual_carrier: $('#mAct').value, driver_name: $('#mDrv').value, driver_phone: $('#mDph').value }, $('#mSeal') ? { seal_no: $('#mSeal').value } : {}, extra || {});
+        actual_carrier: $('#mAct').value, driver_name: $('#mDrv').value, driver_phone: $('#mDph').value }, ed ? { seal_no: $('#mSeal').value } : {}, extra || {});
+      if (!p.actual_carrier.trim() && (p.status === 'DONE' || (!p.status && a.status === 'DONE' && a.actual_carrier))) {
+        toast('Enter the trucking company before this load can be Done.', true);
+        act.classList.add('need'); act.scrollIntoView({ block: 'center' }); act.focus({ preventScroll: true }); return;
+      }
       if (ph.q.some((x) => !x.failed) && !confirm('Photos are still saving. Save now anyway? (They keep saving while this window is open.)')) return;
       if (p.status === 'DONE' && ph.photos.length < PHOTO_MIN &&
           !confirm('This load has ' + ph.photos.length + ' photo' + (ph.photos.length === 1 ? '' : 's') + '. Inbound and outbound loads need at least ' + PHOTO_MIN + '.\n\nMark it done anyway?')) return;
@@ -1499,6 +1511,7 @@
       });
       if (!Object.keys(p).length) { back(); return; }
       if (p.ref_no === '' || p.carrier_name === '') { toast('PO/BOL and carrier cannot be blank.', true); return; }
+      if (p.actual_carrier === '' && a.status === 'DONE') { toast('A Done load needs its trucking company.', true); return; }
       busy(true, 'Saving…');
       try {
         const r = await trpc('appt_admin_update', { p_id: a.id, p });
@@ -1963,8 +1976,7 @@
     return '<div class="ph-sec ph-top"><div class="ph-head"><div class="lbl-sm" style="margin:0">Trailer photos</div><span id="phNeed" class="ph-need"></span></div>' +
       (ed ? '<div class="ph-shoot">' + SHOTS(a.direction).map((k) => '<label class="ph-shot' + (k[0] === 'damage' ? ' dmg' : '') + '" data-k="' + k[0] + '">' +
           '<input type="file" accept="image/*" capture="environment" hidden><span class="ic">📷</span><span class="nm">' + esc(k[1]) + '</span><span class="ck" data-ck="' + k[0] + '"></span></label>').join('') + '</div>' +
-        '<div class="ph-row"><div class="field" style="margin:0;flex:1"><label>Seal #</label><input class="input" id="mSeal" autocomplete="off" autocorrect="off" spellcheck="false" value="' + esc(a.seal_no || '') + '" autocapitalize="characters" inputmode="text" placeholder="Seal number"></div>' +
-        '<div class="field" style="margin:0;flex:2"><label>Note (next photo)</label><input class="input" id="phNote" placeholder="e.g. crushed corner, pallet 3" maxlength="200"></div></div>' +
+        '<div class="ph-row"><div class="field" style="margin:0;flex:1"><label for="phNote">Note (next photo)</label><input class="input" id="phNote" placeholder="e.g. crushed corner, pallet 3" maxlength="200"></div></div>' +
         '<div class="ph-q" id="phQ" hidden></div>' +
         '<details class="ph-more"><summary>More photo types · add from library · print</summary><div class="ph-btns">' +
           '<label class="btn btn-ghost btn-sm">📷 BOL / paperwork<input type="file" accept="image/*" capture="environment" data-k="paperwork" hidden></label>' +
@@ -1972,7 +1984,7 @@
           '<select class="input" id="phPickKind" style="width:auto;padding:6px 8px">' + PHOTO_KINDS(a.direction).map((k) => '<option value="' + k[0] + '"' + (k[0] === 'load' ? ' selected' : '') + '>' + esc(k[1]) + '</option>').join('') + '</select>' +
           '<label class="btn btn-ghost btn-sm">Add from library<input type="file" accept="image/*" multiple id="phPick" hidden></label>' +
           '<button type="button" class="btn btn-ghost btn-sm" id="phPrint">Print photo record</button></div></details>'
-        : '<div class="ph-btns">' + (a.seal_no ? '<span class="hint">Seal # <b>' + esc(a.seal_no) + '</b></span>' : '') + '<button type="button" class="btn btn-ghost btn-sm" id="phPrint">Print photo record</button></div>') +
+        : '<div class="ph-btns">' + '<button type="button" class="btn btn-ghost btn-sm" id="phPrint">Print photo record</button></div>') +
       '<div class="ph-grid" id="phGrid"><div class="hint">Loading photos…</div></div></div>';
   }
   const PHOTO_PENDING = { n: 0 };
@@ -2100,7 +2112,7 @@
         const sh = a.ship || [];
         const j = (k) => esc(sh.map((s) => s[k]).filter((v) => v !== '' && v != null).join(' / '));
         return '<tr><td class="ck"><span class="box"></span></td><td class="b">' + fmtT(a.local_time) + '</td><td class="b">' + esc(a.ref_no) + '</td><td>' + j('origin') + '</td><td>' + j('model') + '</td><td class="c">' + j('qty') + '</td>' +
-          '<td>' + esc(carrierOf(a)) + (a.actual_carrier ? '<br><span class="m">booked by ' + esc(a.carrier_name) + '</span>' : (a.scac ? ' <span class="m">(' + esc(a.scac) + ')</span>' : '')) + '</td><td>' + esc(a.trailer_type) + (a.trailer_no ? '<br><span class="m">#' + esc(a.trailer_no) + '</span>' : '') + '</td>' +
+          '<td>' + esc(carrierOf(a)) + (carrierLong(a) !== a.carrier_name && a.actual_carrier ? '<br><span class="m">booked by ' + esc(a.carrier_name) + '</span>' : (a.scac ? ' <span class="m">(' + esc(a.scac) + ')</span>' : '')) + '</td><td>' + esc(a.trailer_type) + (a.trailer_no ? '<br><span class="m">#' + esc(a.trailer_no) + '</span>' : '') + '</td>' +
           '<td class="c">' + esc(a.door || '') + '</td><td></td><td></td><td class="m">' + esc(a.conf_no) + '</td></tr>';
       }).join('') : '<tr><td colspan="12" class="none">No ' + title.toLowerCase() + ' appointments booked.</td></tr>';
       return '<section class="pg ' + dir + '"><header><div><div class="t1">Logistics Warehouse · ArcBest</div><div class="t2">' + (dir === 'IN' ? '↓ ' : '↑ ') + title + ' Dock Sheet</div></div>' +

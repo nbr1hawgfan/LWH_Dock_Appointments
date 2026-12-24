@@ -423,3 +423,26 @@ body.tv-mode { background: #0E1012; }
   .units { margin-bottom: 8px; } .u-bar { padding: 8px 14px; font-size: 15px !important; }
   .u-row { grid-template-columns: 42px minmax(0, 1fr); gap: 6px 10px; padding: 11px 12px; align-items: start; } .u-l { grid-column: 2; } .u-l button, .u-miss button { min-height: 44px; }
 }
+
+/* ---------- phone header (v3.4.0): the location picker always fits and is easy to tap ---------- */
+@media (max-width: 720px) {
+  .brandbar .wrap { padding: calc(8px + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left)); }
+  .logo { flex: none; }
+  body.team .brandbar .wrap > div:nth-child(2) { min-width: 0; }
+  body.team .brand-name { flex: 0 1 auto; min-width: 0; font-size: 16px; line-height: 1.15; white-space: normal; }
+  body.team .brand-sub { flex: 0 0 auto; }
+  body.team .site-sel { -webkit-appearance: none; appearance: none; display: block; margin: 0; width: auto; min-width: 128px; max-width: 46vw; min-height: 46px; padding: 0 34px 0 13px; font-size: 16px; text-overflow: ellipsis;
+    background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%230B0D0F' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 13px center; }
+}
+@media (max-width: 400px) { body.team .brand-name { max-width: 96px; } }
+@media (max-width: 720px) {
+  body.team #brandSite { display: flex; }
+  .modal .kv { grid-template-columns: 104px minmax(0, 1fr); gap: 7px 10px; } .modal .kv dt, .modal .kv dd { margin: 0; } .modal .kv dd { overflow-wrap: anywhere; }   /* label and value on one line = less scrolling */
+}
+
+/* trucking company: must be filled in before Done (v3.4.0) */
+.req-note { margin-left: 6px; font-weight: 600; color: #A81916; }
+.input.need { border-color: #A81916; box-shadow: 0 0 0 2px #A81916; }
+.same-btn { width: 100%; margin-top: 8px; min-height: 46px; justify-content: flex-start; font-weight: 500; }
+.same-btn[hidden] { display: none; }
+.same-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
