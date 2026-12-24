@@ -50,10 +50,14 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - BOL/paperwork, Other, and Add from library are under **More photo types**.
 - **Quick check-in from the board:** today's booked loads show a **✓ Check in** bar under the card. Tap it, fix the trailer # if needed, tap the dock door → the load is checked in and **At door** in one step (or "Check in only — no door yet"). Checked-in loads show **Assign door →**.
 
-## Board on phones (v2.1.0)
-- **Both / Inbound / Outbound tabs** above the board (the Inbound and Outbound tiles do the same). One direction shows a single wide lane with bigger cards and bigger Check in buttons. Each phone/PC remembers its last tab, so the inbound crew's phone stays on Inbound. Tapping a tab jumps to the current time.
-- **Card colors by stage:** Booked = white · Checked in = yellow · At door = purple · Done = green with a check mark · Late (30+ min past, not checked in) = red outline. A legend sits under the tabs. In the single-lane view they also shrink so the loads still to work stay on screen.
-- **Doors now** panel: every dock door from Settings, showing the load **At door** (appt time, PO/SO/BOL, trailer #, carrier). Tap a door to open the load. Empty doors show OPEN. A door still holding a load from an earlier day turns amber, as a reminder to mark it Done. The panel collapses with a tap, and in the single-direction view it shows only that direction's doors.
+## Look and layout (v3.0.0)
+White, gray and black on every screen (team and carrier). Styles live in `assets/css/clean.css`, loaded after `theme.css` and `app.css`.
+- **Color only says how a truck is doing:** amber = checked in and waiting · blue = at a door · red = late, no-show or a problem · gray check = done. Inbound and outbound are told apart by arrow and word; the booking banners are white (inbound) and black (outbound) so nobody books the wrong way.
+- **Dock Board, PC:** the week, counts and doors sit in one strip on top; the schedule uses the full width. Print, Email WMS list and Show cancelled are under **Print and email**. Past times nobody booked are hidden behind a link.
+- **Doors:** each door shows once, even when it is set up for both inbound and outbound. A door still holding a load from an earlier day turns amber.
+- **Dock Board, phones:** menu along the bottom (Board / Book / Search / More). Loads still to work come first; finished loads and open times are one tap away. Tap the "on site / late / doors" line for the week, counts, doors and printing. Tap the date to jump to another day. Each phone/PC remembers Both / Inbound / Outbound.
+- **Typing on iPhones:** every box is 16px or larger (iPhones zoom the page on anything smaller). Tapping outside a window no longer closes it once something was typed. Capitals and phone formatting keep the cursor in place (`retype`). Windows fill the screen with the main button always showing.
+- The Dock TV stays dark so it reads across the dock, with the same status colors. Printed sheets and emails still use the earlier colors.
 
 ## Load summary (v2.7.0)
 - Board **Print load summary** (replaces the board's "Print staging sheets"): one quick-glance page for the day's inbound loads and
@@ -124,11 +128,6 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase.
 - **Print staging sheets** (board, for the day's open outbound loads) or **Print staging sheet** (one load's window): order #, appt, door,
   ship-to, and one line per unit to write the serial and location and tick Pulled / Loaded. Two short loads share a page.
 - SQL: `supabase/migrations/20261210_appt_open_order_check.sql`, `20261216_appt_never_warn_not_on_list.sql`.
-
-## Wide screens (v2.3.0)
-On a PC monitor (1280px and wider) the team screens use the full width, and the Dock Board puts the week, counts and
-doors in a left column that stays in view while the inbound / outbound schedule fills the rest. Phones and anything
-narrower than 1280px get exactly the layout they had before (checked pixel for pixel on iPhone and Android sizes).
 
 ## Locations (v2.2.0 — groundwork for a second ArcBest building)
 - Each row of `appt_settings` is now a **location** (Hwy 45 = id 1, code `hwy45`). Hours, doors, slot length, trucks per slot, daily limits, lunch, notice/cutoff rules, blocked time, team/ArcBest/WMS emails, address and map pin are all **per location**. Appointments and blocks carry `site_id`.

@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '2.14.1';
+  const VERSION = '3.0.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -31,6 +31,18 @@
   const fmtStamp = (iso) => { if (!iso) return ''; const d = new Date(iso); return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d); };
   const ctNow = () => { const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()); const g = (t) => p.find((x) => x.type === t).value; return { date: g('year') + '-' + g('month') + '-' + g('day'), min: Number(g('hour')) * 60 + Number(g('minute')) }; };
   const fmtPhone = (v) => { const d = String(v).replace(/\D/g, '').replace(/^1(?=\d{10})/, '').slice(0, 10); if (d.length < 4) return d; if (d.length < 7) return '(' + d.slice(0, 3) + ') ' + d.slice(3); return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6); };
+  // v3.0.0 — reformat a box while someone types (capitals, phone numbers, digits only) and leave the cursor where they are working
+  function retype(el, fn) {
+    const was = el.value, at = el.selectionStart, v = fn(was);
+    if (v === was) return;
+    const n = at == null || at >= was.length ? -1 : was.slice(0, at).replace(/[^0-9a-z]/gi, '').length;
+    el.value = v;
+    let i = v.length;
+    if (n >= 0) { i = 0; for (let k = 0; i < v.length && k < n; i++) if (/[0-9a-z]/i.test(v[i])) k++; }
+    try { el.setSelectionRange(i, i); } catch (e) { /* not a text box */ }
+  }
+  const upper = (v) => v.toUpperCase();
+  const isPhone = () => window.matchMedia('(max-width: 720px)').matches;
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   // Pinned to the building's coordinates (Google doesn't list 8501 State Hwy 45 under our name)
@@ -65,7 +77,10 @@
       '<div class="modal-body">' + body + '</div>' + (foot ? '<div class="modal-foot">' + foot + '</div>' : '') + '</div></div>';
     const close = () => { host.innerHTML = ''; };
     $('.modal-x', host).onclick = close;
-    $('.modal-bg', host).addEventListener('mousedown', (e) => { if (e.target.classList.contains('modal-bg')) close(); });
+    // v3.0.0 — tapping outside closes the window only if nothing was typed or picked in it
+    let touched = false;
+    ['input', 'change'].forEach((ev) => $('.modal', host).addEventListener(ev, () => { touched = true; }));
+    $('.modal-bg', host).addEventListener('mousedown', (e) => { if (e.target.classList.contains('modal-bg') && !touched) close(); });
     return { el: $('.modal', host), close };
   }
   const closeModal = () => { $('#modalHost').innerHTML = ''; };
@@ -204,9 +219,10 @@
       links.filter((x) => x && /^https:\/\//.test(x.url || '')).map((x) => '<a class="nav-link" href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.label || 'App') + ' ↗</a>').join('') +
       (teamMode() ? '<span class="spacer"></span><button type="button" class="logout" data-v="logout">Sign out</button>' : '');
     $$('button', nav).forEach((b) => b.onclick = () => go(b.dataset.v));
+    renderTabbar(items, links);
     $('#brandRight').innerHTML = teamMode()
       ? '<div class="who"><div class="n">' + esc(S.team.name) + '</div><div class="s">LWH Team</div></div>'
-      : '<button type="button" class="team-btn" id="hdrTeam" aria-label="LWH team sign in"><span class="tb-ico">🔒</span><span class="tb-txt"><span class="tb-lwh">LWH </span>Team</span></button>';
+      : '<button type="button" class="team-btn" id="hdrTeam" aria-label="LWH team sign in"><span class="tb-txt"><span class="tb-lwh">LWH </span>Team</span></button>';
     const ht = $('#hdrTeam'); if (ht) ht.onclick = () => go('login');
     $('#teamLink').textContent = teamMode() ? 'Sign out of team view' : 'LWH team sign in';
     // location: carriers see the name; the team gets a switcher (only with 2+ locations)
@@ -218,6 +234,26 @@
         $('#siteSel').onchange = (e) => setTeamSite(e.target.value);
       } else bs.innerHTML = !teamMode() && multiSite() && S.cfg ? ' · ' + esc(siteName(S.cfg.site_id)) : '';
     }
+  }
+  // v3.0.0 — phones: Board / Book / Search / More along the bottom for the team (the top menu is hidden there)
+  const TAB_ICO = { board: '<path d="M4 6h16M4 12h16M4 18h16"/>', tbook: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="4"/>' };
+  function renderTabbar(items, links) {
+    let t = $('#tabbar');
+    document.body.classList.toggle('team', teamMode());
+    if (!teamMode()) { if (t) t.remove(); return; }
+    if (!t) { t = document.createElement('nav'); t.id = 'tabbar'; t.className = 'tabbar'; t.setAttribute('aria-label', 'Menu'); document.body.appendChild(t); }
+    const main = [['board', 'Board']].concat(S.team.role === 'viewer' ? [] : [['tbook', 'Book']], [['search', 'Search'], ['more', 'More']]);
+    const on = main.some(([v]) => v === S.view) ? S.view : 'more';
+    t.innerHTML = main.map(([v, l]) => '<button type="button" data-v="' + v + '" class="' + (v === on ? 'on' : '') + '"' + (v === on ? ' aria-current="page"' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true">' + TAB_ICO[v] + '</svg>' + l + '</button>').join('');
+    t.style.gridTemplateColumns = 'repeat(' + main.length + ', minmax(0, 1fr))';
+    $$('button', t).forEach((b) => b.onclick = () => (b.dataset.v === 'more' ? moreMenu(items, links) : go(b.dataset.v)));
+  }
+  function moreMenu(items, links) {
+    const m = modal('More', '<div class="more-list">' + items.filter(([v]) => !['board', 'tbook', 'search'].includes(v)).map(([v, l]) => '<button type="button" data-v="' + v + '"' + (S.view === v ? ' class="on"' : '') + '>' + l + '</button>').join('') +
+      links.filter((x) => x && /^https:\/\//.test(x.url || '')).map((x) => '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.label || 'App') + ' ↗</a>').join('') +
+      '<button type="button" data-v="logout">Sign out</button></div>');
+    $$('[data-v]', m.el).forEach((b) => b.onclick = () => { m.close(); go(b.dataset.v); });
+    $$('a', m.el).forEach((x) => x.addEventListener('click', () => m.close()));
   }
   function mineCount() {
     const n = LS.get('mine', []).filter((x) => !x.date || x.date >= ctNow().date).length;
@@ -264,7 +300,7 @@
       '<div class="hero"><h1>Schedule a dock appointment</h1>' +
       '<p>Book, change or cancel your pickup or delivery in about a minute. You\'ll get a confirmation by email.</p>' +
       (multiSite() ? '<div class="site-now"><b>' + esc(siteName(c.site_id)) + '</b><button type="button" class="link-btn" id="chgSite">Change location</button></div>' : '') +
-      '<div class="addr">📍 ' + esc(c.site_address) + '</div>' +
+      '<div class="addr">' + esc(c.site_address) + '</div>' +
       (hrsTxt ? '<div class="hint" style="margin-top:4px">Dock hours: ' + esc(hrsTxt) + '</div>' : '') + (cutTxt ? '<div class="hint" style="margin-top:2px"><b>' + esc(cutTxt) + '</b></div>' : '') + entryPhoto() + mapEmbed(200) + '</div>' +
       '<div class="dir-pick">' +
       '<button class="dir-btn" type="button" data-d="IN"><span class="tag">Delivering to us</span><b>Inbound</b><span>Drop off / unload at our dock</span></button>' +
@@ -328,8 +364,8 @@
       '<div id="bRes"></div>';
     $('#bOne').onclick = () => (T ? teamBookModal({ dir: B.dir, date: B.date }) : startBook(B.dir));
     const fz = $('#bForce'); if (fz) fz.onchange = () => { readRows(); B.force = fz.checked; renderRows(); };
-    const ph = $('#bInfo [name=phone]'); ph.addEventListener('input', () => { ph.value = fmtPhone(ph.value); });
-    $('#bInfo [name=scac]').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); });
+    const ph = $('#bInfo [name=phone]'); ph.addEventListener('input', () => retype(ph, fmtPhone));
+    $('#bInfo [name=scac]').addEventListener('input', (e) => retype(e.target, upper));
     $$('#bInfo [name]').forEach((i) => i.addEventListener('input', () => { B.f[i.name] = i.value.trim(); }));
     $$('#bDir button').forEach((b) => b.onclick = async () => { if (B.dir === b.dataset.d) return; B.dir = b.dataset.d; B.days = []; B.rows.forEach((r) => { r.start = ''; r.chk = null; }); await batchLoad(); });
     $('#bAdd').onclick = () => { readRows(); if (B.rows.length >= batchCap(B.dir)) return toast('Up to ' + batchCap(B.dir) + ' loads at a time.', true); B.rows.push(newRow()); renderRows(); const l = $$('#bRows .b-ref'); if (l.length) l[l.length - 1].focus(); };
@@ -404,10 +440,10 @@
     $$('#bRows .b-x').forEach((x) => x.onclick = () => { readRows(); B.rows.splice(Number(x.dataset.x), 1); if (!B.rows.length) B.rows.push(newRow()); renderRows(); });
     $$('#bRows .b-time').forEach((x) => x.onchange = () => { readRows(); renderRows(); });
     $$('#bRows .b-ref').forEach((x) => x.addEventListener('input', () => {
-      if (isOut) x.value = x.value.replace(/\D/g, '').slice(0, 9); else x.value = x.value.toUpperCase();
+      retype(x, isOut ? (v) => v.replace(/\D/g, '').slice(0, 9) : upper);
       const i = Number(x.closest('.b-row').dataset.i); B.rows[i].ref = x.value.trim(); if (isOut) rowCheck(i);
     }));
-    $$('#bRows .b-trl').forEach((x) => x.addEventListener('input', () => { x.value = x.value.toUpperCase(); }));
+    $$('#bRows .b-trl').forEach((x) => x.addEventListener('input', () => retype(x, upper)));
     const filled = B.rows.filter((r) => r.ref).length, d = batchDay(), timed = B.rows.filter((r) => r.start).length;
     $('#bCount').textContent = filled + ' of up to ' + batchCap(B.dir) + ' loads';
     if (d && !(B.team && B.force) && timed > bookable(d)) $('#bRows').insertAdjacentHTML('beforeend', '<div class="note warn" style="margin-top:8px">Only ' + bookable(d) + ' more ' + DIRNAME[B.dir].toLowerCase() + ' load' + (bookable(d) === 1 ? '' : 's') + ' can be booked this day (daily limit). Move the rest to another day.</div>');
@@ -595,7 +631,7 @@
     if (d && d.open && dayCutoff(d)) {
       // past the next-day booking cutoff
       const nxt = b.days.find((x) => x.date > d.date && x.open && bookable(x) > 0);
-      $('#slots').innerHTML = '<div class="day-full"><div class="e">⏰</div><b>Online booking for ' + esc(fmtD(d.date, true)) + ' has closed.</b>' +
+      $('#slots').innerHTML = '<div class="day-full"><b>Online booking for ' + esc(fmtD(d.date, true)) + ' has closed.</b>' +
         '<div>' + (S.cfg.next_day_cutoff ? 'Next-day appointments must be booked by ' + esc(fmtT(S.cfg.next_day_cutoff)) + ' the business day before. ' : '') + 'For same-day help call ' + linkPhones(helpPhone()) + '.</div>' +
         (nxt ? '<button class="btn btn-red" type="button" id="nextDay">Next open day: ' + esc(fmtD(nxt.date)) + ' ›</button>' : '') + '</div>';
       $('#pickSum').innerHTML = ''; b.slot = null;
@@ -605,14 +641,14 @@
     if (d && d.open && dayCapped(d)) {
       // daily cap reached: don't show leftover times, they can't be booked
       const nxt = b.days.find((x) => x.date > d.date && x.open && bookable(x) > 0);
-      $('#slots').innerHTML = '<div class="day-full"><div class="e">📅</div><b>' + DIRNAME[b.dir] + ' is fully booked for ' + esc(fmtD(d.date, true)) + '.</b><div>Please pick another day.</div>' +
+      $('#slots').innerHTML = '<div class="day-full"><b>' + DIRNAME[b.dir] + ' is fully booked for ' + esc(fmtD(d.date, true)) + '.</b><div>Please pick another day.</div>' +
         (nxt ? '<button class="btn btn-red" type="button" id="nextDay">Next open day: ' + esc(fmtD(nxt.date)) + ' ›</button>' : '') + '</div>';
       $('#pickSum').innerHTML = ''; b.slot = null;
       const nb = $('#nextDay'); if (nb) nb.onclick = () => { b.date = nxt.date; renderDays(); renderSlots(); };
       return;
     }
     const why = { full: 'Booked', blocked: 'Unavailable', too_soon: 'Too soon', past: 'Passed', too_far: '', day_full: 'Day full', break: 'Break', cutoff: 'Cutoff' };
-    if (!d || !d.open) { $('#slots').innerHTML = '<div class="empty"><div class="e">🚫</div>The dock is closed this day.</div>'; $('#pickSum').innerHTML = ''; return; }
+    if (!d || !d.open) { $('#slots').innerHTML = '<div class="empty">The dock is closed this day.</div>'; $('#pickSum').innerHTML = ''; return; }
     const left = d.day_left != null && d.day_left < d.open_count ? d.day_left : null;
     $('#slots').innerHTML = '<div class="lbl-sm" style="margin-top:16px">' + esc(fmtD(d.date, true)) + ' · ' + b.interval + '-minute appointments</div>' +
       (left ? '<div class="note warn" style="margin-top:8px">Only <b>' + left + '</b> ' + DIRNAME[b.dir].toLowerCase() + ' appointment' + (left === 1 ? '' : 's') + ' left this day — book soon.</div>' : '') +
@@ -672,10 +708,10 @@
     $('#chgTime').onclick = () => { b.form = readForm(); go('book', { keep: true }); };
     const cp = $('#clrProf'); if (cp) cp.onclick = () => { LS.del('profile'); b.form = { ref_no: readForm().ref_no }; vDetails(); };
     $$('#trl .chip').forEach((c) => c.onclick = () => { $$('#trl .chip').forEach((x) => x.classList.remove('on')); c.classList.add('on'); });
-    const ph = $('[name=phone]'); ph.addEventListener('input', () => { ph.value = fmtPhone(ph.value); });
-    ['ref_no', 'scac', 'trailer_no'].forEach((n) => { const i = $('[name=' + n + ']'); i.addEventListener('input', () => { const p0 = i.selectionStart; i.value = i.value.toUpperCase(); i.setSelectionRange(p0, p0); }); });
+    const ph = $('[name=phone]'); ph.addEventListener('input', () => retype(ph, fmtPhone));
+    ['ref_no', 'scac', 'trailer_no'].forEach((n) => { const i = $('[name=' + n + ']'); i.addEventListener('input', () => retype(i, upper)); });
     $('#fDet').onsubmit = (e) => { e.preventDefault(); submitBooking(); };
-    if (b.dir === 'OUT') { const ri = $('[name=ref_no]'); ri.value = ri.value.replace(/\D/g, '').slice(0, 9); ri.addEventListener('input', () => { ri.value = ri.value.replace(/\D/g, '').slice(0, 9); orderCheck(ri.value, $('#ordChk')); }); if (ri.value) orderCheck(ri.value, $('#ordChk')); }
+    if (b.dir === 'OUT') { const ri = $('[name=ref_no]'); ri.value = ri.value.replace(/\D/g, '').slice(0, 9); ri.addEventListener('input', () => { retype(ri, (v) => v.replace(/\D/g, '').slice(0, 9)); orderCheck(ri.value, $('#ordChk')); }); if (ri.value) orderCheck(ri.value, $('#ordChk')); }
     if (!f.ref_no) setTimeout(() => $('[name=ref_no]').focus(), 50);
   }
   // v2.4.0 — outbound order # checked against ArcBest's open-orders list as the carrier types it. Not on the list = warning only
@@ -853,7 +889,7 @@
 
   async function loadMine(el, limit) {
     const list = LS.get('mine', []);
-    if (!list.length) { el.innerHTML = '<div class="empty"><div class="e">📅</div>No appointments saved on this device yet.</div>'; return; }
+    if (!list.length) { el.innerHTML = '<div class="empty">No appointments saved on this device yet.</div>'; return; }
     try {
       const r = await rpc('appt_mine', { p_items: list.map((x) => ({ c: x.c, k: x.k })) });
       let items = (r.items || []);
@@ -863,7 +899,7 @@
       const up = items.filter((i) => i.appointment.local_date >= today && i.appointment.status !== 'CANCELLED');
       const past = items.filter((i) => !up.includes(i)).reverse();
       items = limit ? up.slice(0, limit) : up.concat(past.slice(0, 15));
-      el.innerHTML = items.length ? items.map(cardHtml).join('') : '<div class="empty"><div class="e">📅</div>No upcoming appointments.</div>';
+      el.innerHTML = items.length ? items.map(cardHtml).join('') : '<div class="empty">No upcoming appointments.</div>';
       $$('.appt-card', el).forEach((c) => c.onclick = () => openManage(c.dataset.c, c.dataset.k));
       renderChrome();
     } catch (e) { el.innerHTML = '<div class="note bad">' + esc(e.message) + '</div>'; }
@@ -999,7 +1035,7 @@
   // =====================================================================
   function vLogin() {
     app().innerHTML = '<div class="login-wrap"><div class="login-card" style="max-width:420px;margin:20px auto"><div class="card-body" style="padding:26px">' +
-      '<h1 style="font-family:var(--head);text-transform:uppercase">LWH Team</h1><p class="sub" style="color:var(--ink-2);margin-bottom:16px">Sign in to the dock board.</p>' +
+      '<h1 style="font-family:var(--head)">LWH Team</h1><p class="sub" style="color:var(--ink-2);margin-bottom:16px">Sign in to the dock board.</p>' +
       '<form id="fLogin"><div class="field"><label>Name</label><input class="input" name="n" autocomplete="username" value="' + esc(LS.get('team_last', '')) + '" required></div>' +
       '<div class="field"><label>PIN</label><input class="input pin" name="p" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8" required></div>' +
       '<div id="lErr"></div><button class="btn btn-red btn-block" type="submit">Sign in</button></form>' +
@@ -1048,12 +1084,21 @@
     if (!S.team.date) S.team.date = ctNow().date;
     if (S.team.focus == null) S.team.focus = LS.get('board_focus', '');   // v2.1.0 — remembered per phone/PC
     const d = S.team.date;
-    app().innerHTML = '<div class="board-ctrl"><button class="btn btn-ghost btn-sm" type="button" id="bPrev">‹</button><div class="date-lbl" id="bLbl">' + esc(fmtD(d, true)) + '</div>' +
-      '<button class="btn btn-ghost btn-sm" type="button" id="bNext">›</button><button class="btn btn-ghost btn-sm" type="button" id="bToday">Today</button>' +
-      '<input class="input" type="date" id="bDate" value="' + d + '" style="width:auto;padding:7px 10px">' +
-      '<span style="flex:1"></span><button class="btn btn-ghost btn-sm" type="button" id="bPrint">Print dock sheet</button><button class="btn btn-ghost btn-sm" type="button" id="bCheckin">Print check-in sheets</button><button class="btn btn-ghost btn-sm" type="button" id="bStage">Print load summary</button><button class="btn btn-ghost btn-sm" type="button" id="bWms">Email WMS list</button><label class="switch"><input type="checkbox" id="bCan" ' + (S.team.showCancelled ? 'checked' : '') + '> Show cancelled</label>' +
-      (canBook() ? '<button class="btn btn-red btn-sm" type="button" id="bBook">+ Book</button>' : '') + '</div>' +
-      '<div class="bd-side"><div class="week" id="week"></div><div class="tiles" id="tiles"></div><div id="doors"></div></div><div class="bd-main"><div class="ftabs" id="ftabs"></div><div class="st-legend"><span class="lg BOOKED">Booked</span><span class="lg ARRIVED">Checked in</span><span class="lg AT_DOOR">At door</span><span class="lg DONE">Done</span><span class="lg late">Late</span></div><div id="lanes"><div class="skel" style="height:300px"></div></div></div>';
+    app().innerHTML = '<div class="board-ctrl bctl"><button class="btn btn-ghost btn-sm sq" type="button" id="bPrev" aria-label="Previous day">‹</button><div class="date-lbl"><h1 id="bLbl">' + esc(fmtD(d, true)) + '</h1></div>' +
+      '<button class="btn btn-ghost btn-sm sq" type="button" id="bNext" aria-label="Next day">›</button><button class="btn btn-ghost btn-sm" type="button" id="bToday">Today</button>' +
+      '<input class="input" type="date" id="bDate" aria-label="Go to a date" value="' + d + '">' +
+      '<span class="gap"></span><details class="menu" id="bMenu"><summary class="btn btn-ghost btn-sm">Print and email ▾</summary><div class="menu-list">' +
+      '<button type="button" id="bPrint">Print dock sheet</button><button type="button" id="bCheckin">Print check-in sheets</button><button type="button" id="bStage">Print load summary</button><button type="button" id="bWms">Email WMS list</button>' +
+      '<label class="switch"><input type="checkbox" id="bCan" ' + (S.team.showCancelled ? 'checked' : '') + '> Show cancelled</label></div></details>' +
+      (canBook() ? '<button class="btn btn-red btn-sm" type="button" id="bBook">Book a load</button>' : '') + '</div>' +
+      '<button type="button" class="glance-btn" id="bGlance"></button>' +
+      '<section class="glance" aria-label="Day at a glance"><div class="gl-top"><div class="week" id="week"></div><div class="tiles" id="tiles"></div></div><div id="doors"></div></section>' +
+      '<section class="sched" aria-label="Schedule"><div class="sched-top"><div class="ftabs" id="ftabs"></div><button type="button" class="link-btn" id="bPast"></button></div><div id="lanes"><div class="skel" style="height:300px"></div></div></section>';
+    document.body.classList.toggle('gl-open', !!S.team.glance);
+    $('#bGlance').onclick = () => { S.team.glance = !S.team.glance; document.body.classList.toggle('gl-open', S.team.glance); renderBoard(); };
+    $('#bPast').onclick = () => { S.team.showPast = !S.team.showPast; renderBoard(); };
+    const menu = $('#bMenu');
+    $$('button', menu).forEach((x) => x.addEventListener('click', () => { menu.open = false; }));
     const move = (n) => { S.team.date = addDays(S.team.date, n); vBoard(); };
     $('#bPrev').onclick = () => move(-1); $('#bNext').onclick = () => move(1);
     $('#bToday').onclick = () => { S.team.date = ctNow().date; vBoard(); };
@@ -1067,6 +1112,7 @@
     await refreshBoard();
     S.team.timer = setInterval(() => { if (document.visibilityState === 'visible' && !$('#modalHost').innerHTML) refreshBoard(true); }, 30000);
   }
+  document.addEventListener('click', (e) => { const m = $('#bMenu'); if (m && m.open && !m.contains(e.target)) m.open = false; });
   async function refreshBoard(quiet) {
     const ws = weekStart(S.team.date);
     try {
@@ -1088,28 +1134,32 @@
       const dd = addDays(ws, i), live = all.filter((a) => a.local_date === dd && a.status !== 'CANCELLED');
       const ni = live.filter((a) => a.direction === 'IN').length, no = live.length - ni;
       return '<button type="button" data-d="' + dd + '" class="' + (dd === d ? 'on ' : '') + (dd === today ? 'today' : '') + '"><div class="wd">' + DOW[i] + '</div><div class="wn">' + pd(dd).getDate() + '</div>' +
-        '<div class="wc"><i class="ci">' + ni + ' in</i> · <i class="co">' + no + ' out</i></div></button>';
+        '<div class="wc"><span>' + ni + ' in<i>, </i></span><span>' + no + ' out</span></div></button>';
     }).join('');
-    $$('#week button').forEach((b) => b.onclick = () => { S.team.date = b.dataset.d; $('#bLbl').textContent = fmtD(S.team.date, true); $('#bDate').value = S.team.date; renderBoard(); });
+    $$('#week button').forEach((b) => b.onclick = () => { S.team.date = b.dataset.d; S.team.showDone = false; $('#bLbl').textContent = fmtD(S.team.date, true); $('#bDate').value = S.team.date; renderBoard(); });
 
     const day = all.filter((a) => a.local_date === d);
     const live = day.filter((a) => a.status !== 'CANCELLED');
     const cnt = (f) => live.filter(f).length;
-    $('#tiles').innerHTML =
-      tile('Inbound', cnt((a) => a.direction === 'IN') + (st.daily_max_in ? '<small style="font-size:.5em;color:var(--muted)"> / ' + st.daily_max_in + '</small>' : ''), cnt((a) => a.direction === 'IN' && a.status === 'DONE') + ' done', S.team.focus === 'IN' ? 'focus-on' : '', 'IN') +
-      tile('Outbound', cnt((a) => a.direction === 'OUT') + (st.daily_max_out ? '<small style="font-size:.5em;color:var(--muted)"> / ' + st.daily_max_out + '</small>' : ''), cnt((a) => a.direction === 'OUT' && a.status === 'DONE') + ' done', S.team.focus === 'OUT' ? 'focus-on' : '', 'OUT') +
-      tile('On site', cnt((a) => a.status === 'ARRIVED' || a.status === 'AT_DOOR'), cnt((a) => a.status === 'AT_DOOR') + ' at a door', 'amber') +
-      tile('No-shows', cnt((a) => a.status === 'NO_SHOW'), day.filter((a) => a.status === 'CANCELLED').length + ' cancelled', 'dark');
+    const now = ctNow();
+    const nLate = live.filter((a) => isLate(a, d, now)).length, onSite = cnt((a) => a.status === 'ARRIVED' || a.status === 'AT_DOOR'), wait = cnt((a) => a.status === 'ARRIVED');
+    const dirTile = (dir, max) => tile(DIRNAME[dir], cnt((a) => a.direction === dir) + (max ? '<small> / ' + max + '</small>' : ''), cnt((a) => a.direction === dir && a.status === 'DONE') + ' done', S.team.focus === dir ? 'focus-on' : '', dir);
+    $('#tiles').innerHTML = dirTile('IN', st.daily_max_in) + dirTile('OUT', st.daily_max_out) +
+      tile('On site', onSite, cnt((a) => a.status === 'AT_DOOR') + ' at door, ' + wait + ' waiting') +
+      tile('Late', nLate, cnt((a) => a.status === 'NO_SHOW') + ' no-show, ' + day.filter((a) => a.status === 'CANCELLED').length + ' cancelled', nLate ? 'alert' : '');
+    $('.bctl').classList.toggle('is-today', d === today);
 
     // v2.1.0 — Both / Inbound / Outbound tabs (tiles do the same). One direction = one wide column, bigger cards for phones.
     const focus = S.team.focus || '';
     const tot = (dir) => live.filter((a) => a.direction === dir).length, left = (dir) => live.filter((a) => a.direction === dir && a.status !== 'DONE' && a.status !== 'NO_SHOW').length;
-    $('#ftabs').innerHTML = [['', 'Both'], ['IN', 'Inbound'], ['OUT', 'Outbound']].map(([k, l]) =>
-      '<button type="button" data-f="' + k + '" class="' + (k || 'both') + (focus === k ? ' on' : '') + '">' + l + (k ? ' <span class="ft-n">' + left(k) + ' left / ' + tot(k) + '</span>' : '') + '</button>').join('');
+    $('#ftabs').innerHTML = [['', 'Both'], ['IN', '↓ Inbound'], ['OUT', '↑ Outbound']].map(([k, l]) =>
+      '<button type="button" data-f="' + k + '" class="' + (k || 'both') + (focus === k ? ' on' : '') + '" aria-pressed="' + (focus === k) + '">' + l + (k ? ' <span class="ft-n">' + left(k) + ' left of ' + tot(k) + '</span>' : '') + '</button>').join('');
     $$('#ftabs [data-f], #tiles [data-f]').forEach((b) => b.onclick = () => setFocus(b.dataset.f));
     $('#doors').innerHTML = doorsHtml(R, ws, today, focus);
     $$('#doors [data-id]').forEach((b) => b.onclick = () => apptModal(Number(b.dataset.id)));
-    const dd = $('#doors details'); if (dd) dd.ontoggle = () => LS.set('doors_open', dd.open);
+    const du = $('#doors .doors'), open = !!S.team.glance;
+    $('#bGlance').innerHTML = '<span><b>' + onSite + '</b> on site</span>' + (nLate ? '<span class="late">' + nLate + ' late</span>' : '') + (du ? '<span><b>' + du.dataset.used + '</b> of ' + du.dataset.all + ' doors in use</span>' : '') + '<i aria-hidden="true">' + (open ? '▴' : '▾') + '</i>';
+    $('#bGlance').setAttribute('aria-expanded', String(open));
 
     const h = st.hours.find((x) => x.dow === pd(d).getDay());
     const blocks = R.blocks.filter((b) => b.date === d);
@@ -1120,24 +1170,41 @@
     shown.filter((a) => !focus || a.direction === focus).forEach((a) => { const m = toMin(a.local_time); if (!times.some((t) => m >= t && m < t + iv)) times.push(m); });
     times.sort((x, y) => x - y);
     if (!times.length) {
-      $('#lanes').innerHTML = '<div class="empty"><div class="e">🚫</div>The dock is closed this day.' + (canEdit() ? ' Change hours in Settings, or book with an override.' : '') + '</div>' + blockListHtml(blocks);
+      $('#bPast').hidden = true;
+      $('#lanes').innerHTML = '<div class="empty">The dock is closed this day.' + (canEdit() ? ' Change hours in Settings, or book with an override.' : '') + '</div>' + blockListHtml(blocks);
       return;
     }
-    const now = ctNow(), nowRow = d === now.date ? times.filter((t) => t <= now.min).pop() : null;
+    const nowRow = d === now.date ? times.filter((t) => t <= now.min).pop() : null;
+    const past = (m) => d < now.date || (nowRow != null && m < nowRow);
     const blocked = (dir, m) => blocks.find((b) => (b.direction === 'ALL' || b.direction === dir) && (!b.start || (m < toMin(b.end) && m + iv > toMin(b.start))));
-    const cell = (dir, m) => {
-      const here = shown.filter((a) => a.direction === dir && toMin(a.local_time) >= m && toMin(a.local_time) < m + iv);
-      const blk = blocked(dir, m), cap = dir === 'IN' ? st.cap_in : st.cap_out;
-      const free = cap - here.filter((a) => a.status !== 'CANCELLED').length;
-      return '<div class="cell' + (blk ? ' blocked' : '') + '">' + (blk ? '<div class="blk">⛔ ' + esc(blk.reason || 'Blocked') + '</div>' : '') +
-        here.map((a) => bkHtml(a, d, now)).join('') +
-        (!blk && free > 0 && canBook() ? '<button type="button" class="open-slot" data-dir="' + dir + '" data-t="' + fromMin(m) + '">+ Open' + (free > 1 ? ' (' + free + ')' : '') + '</button>' : '') + '</div>';
-    };
     const dirs = focus ? [focus] : ['IN', 'OUT'];
-    $('#lanes').innerHTML = '<div class="lanes' + (focus ? ' one' : '') + '"><div class="lh">Time</div>' + dirs.map((x) => '<div class="lh ' + x.toLowerCase() + '">' + DIRNAME[x] + '</div>').join('') +
-      rowsWithBreaks(times, brks, h).map((r) => r.brk
-        ? '<div class="tm brk">' + fmtT(fromMin(r.brk.s)).replace(' ', '&nbsp;') + '</div><div class="cell brk-row" style="grid-column:span ' + dirs.length + '">' + esc(r.brk.label) + ' · ' + fmtT(fromMin(r.brk.s)) + ' – ' + fmtT(fromMin(r.brk.e)) + '</div>'
-        : '<div class="tm' + (r.m === nowRow ? ' now' : '') + '">' + fmtT(fromMin(r.m)).replace(' ', '&nbsp;') + '</div>' + dirs.map((x) => cell(x, r.m)).join('')).join('') + '</div>' + blockListHtml(blocks);
+    const at = (dir, m) => shown.filter((a) => a.direction === dir && toMin(a.local_time) >= m && toMin(a.local_time) < m + iv);
+    let nPast = 0;
+    const cell = (dir, m) => {
+      const here = at(dir, m), blk = blocked(dir, m), cap = dir === 'IN' ? st.cap_in : st.cap_out;
+      const free = cap - here.filter((a) => a.status !== 'CANCELLED').length;
+      return '<div class="cell' + (blk ? ' blocked' : '') + (here.length ? '' : ' none') + '">' + (blk ? '<div class="blk">' + 'Blocked' + (blk.reason ? ': ' + esc(blk.reason) : '') + '</div>' : '') +
+        here.map((a) => bkHtml(a, d, now, m)).join('') +
+        (!blk && free > 0 && canBook() ? '<button type="button" class="open-slot" data-dir="' + dir + '" data-t="' + fromMin(m) + '"><span class="ph-only">' + fmtT(fromMin(m)) + (dirs.length > 1 ? ' ' + DIRNAME[dir].toLowerCase() : '') + ' </span>Open' + (free > 1 ? ' (' + free + ')' : '') + '</button>' : '') + '</div>';
+    };
+    const row = (r) => {
+      const t = fmtT(fromMin(r.brk ? r.brk.s : r.m)).replace(' ', '&nbsp;');
+      if (r.brk) return '<div class="lr brk-lr"><div class="tm brk">' + t + '</div><div class="cell brk-row">' + esc(r.brk.label) + ' · ' + fmtT(fromMin(r.brk.s)) + ' – ' + fmtT(fromMin(r.brk.e)) + '</div></div>';
+      const p = past(r.m), empty = p && !dirs.some((x) => at(x, r.m).length || blocked(x, r.m));
+      if (empty) nPast++;
+      return '<div class="lr' + (p ? ' past' : '') + (empty ? ' empty-past' : '') + (r.m === nowRow ? ' now' : '') + '"><div class="tm">' + t + (r.m === nowRow ? '<small>Now</small>' : '') + '</div>' + dirs.map((x) => cell(x, r.m)).join('') + '</div>';
+    };
+    const body = rowsWithBreaks(times, brks, h).map(row).join('');
+    const inView = live.filter((a) => !focus || a.direction === focus), nDone = inView.filter((a) => a.status === 'DONE').length, nLeft = inView.filter((a) => a.status !== 'DONE' && a.status !== 'NO_SHOW').length;
+    $('#lanes').innerHTML = '<div class="lanes' + (focus ? ' one' : '') + (S.team.showPast ? ' show-past' : '') + (S.team.showDone ? ' show-done' : '') + (S.team.showOpen ? ' show-open' : '') + '">' +
+      '<div class="lr lhead"><div class="lh">Time</div>' + dirs.map((x) => '<div class="lh ' + x.toLowerCase() + '">' + (x === 'IN' ? '↓ ' : '↑ ') + DIRNAME[x] + '</div>').join('') + '</div>' +
+      (nLeft ? '' : '<div class="ph-only none-left">' + (inView.length ? 'Every load is finished.' : 'No loads booked.') + '</div>') + body +
+      '<div class="ph-links ph-only">' + (nDone ? '<button type="button" class="link-btn" id="bDone">' + (S.team.showDone ? 'Hide' : 'Show') + ' ' + nDone + ' finished load' + (nDone === 1 ? '' : 's') + '</button>' : '') +
+        (canBook() && d >= today ? '<button type="button" class="link-btn" id="bOpen">' + (S.team.showOpen ? 'Hide' : 'Show') + ' open times</button>' : '') + '</div></div>' + blockListHtml(blocks);
+    $('#bPast').hidden = !nPast;
+    $('#bPast').textContent = (S.team.showPast ? 'Hide ' : 'Show ') + nPast + ' past open time' + (nPast === 1 ? '' : 's');
+    const bd = $('#bDone'); if (bd) bd.onclick = () => { S.team.showDone = !S.team.showDone; renderBoard(); };
+    const bo = $('#bOpen'); if (bo) bo.onclick = () => { S.team.showOpen = !S.team.showOpen; renderBoard(); };
     $$('#lanes .bk').forEach((b) => b.onclick = () => apptModal(Number(b.dataset.id)));
     $$('#lanes [data-q]').forEach((b) => b.onclick = () => quickCheckIn(Number(b.dataset.q)));
     $$('#lanes .open-slot').forEach((b) => b.onclick = () => teamBookModal({ date: d, dir: b.dataset.dir, t: b.dataset.t }));
@@ -1147,33 +1214,30 @@
     S.team.focus = k || ''; LS.set('board_focus', S.team.focus); if (window.lwhTrack) window.lwhTrack('board_focus_' + (k || 'both').toLowerCase());
     renderBoard();
     // jump to the current time so the next truck is on screen
-    const n = $('#lanes .tm.now') || $('#ftabs');
-    if (n) { const y = n.getBoundingClientRect().top + window.scrollY - 110; window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' }); }
+    const n = $('#lanes .lr.now') || $('#ftabs');
+    if (n && !isPhone()) { const y = n.getBoundingClientRect().top + window.scrollY - 110; window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' }); }
   }
-  // v2.1.0 — "Doors now": every dock door, with the load at it (appt time, PO/load #, trailer). Tap a door to open the load.
+  // "Doors": every dock door once, with the load at it (carrier, appt time, PO/load #). Tap a door to open the load.
+  // v3.0.0 — a door used for both inbound and outbound is one door, not two.
   function doorsHtml(R, ws, today, focus) {
     if (today < ws || today > addDays(ws, 6)) return '';   // only when the week on screen includes today
     const st = R.settings;
     const split = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
-    const groups = (focus ? [focus] : ['IN', 'OUT']).map((dir) => [dir, split(dir === 'IN' ? st.doors_in : st.doors_out)]).filter((g) => g[1].length);
-    if (!groups.length) return '';
+    const list = [...new Set((focus !== 'OUT' ? split(st.doors_in) : []).concat(focus !== 'IN' ? split(st.doors_out) : []))].sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
+    if (!list.length) return '';
     const occ = R.appointments.filter((a) => a.status === 'AT_DOOR' && a.door && a.local_date <= today);
-    const all = groups.flatMap((g) => g[1]), used = all.filter((x) => occ.some((a) => String(a.door) === x)).length;
+    const used = list.filter((x) => occ.some((a) => String(a.door) === x)).length;
     const chip = (door) => {
       const here = occ.filter((a) => String(a.door) === door).sort((x, y) => (x.local_date + x.local_time).localeCompare(y.local_date + y.local_time));
       if (!here.length) return '<div class="dr free"><div class="dn">' + esc(door) + '</div><div class="dt">Open</div></div>';
-      const a = here[0];
-      return '<button type="button" class="dr occ ' + a.direction + (a.local_date < today ? ' stale' : '') + '" data-id="' + a.id + '">' +
+      const a = here[0], stale = a.local_date < today;
+      return '<button type="button" class="dr occ' + (stale ? ' stale' : '') + '" data-id="' + a.id + '" title="' + esc(DIRNAME[a.direction] + ' · ' + carrierOf(a) + ' · ' + a.ref_no + (a.trailer_no ? ' · trailer ' + a.trailer_no : '')) + '">' +
         '<div class="dn">' + esc(door) + (here.length > 1 ? ' <small>+' + (here.length - 1) + '</small>' : '') + '</div>' +
-        '<div class="dt">' + (a.local_date < today ? esc(fmtD(a.local_date)) + ' ' : '') + fmtT(a.local_time) + '</div>' +
-        '<div class="dl">' + esc(a.ref_no) + '</div>' +
-        '<div class="dx">' + (a.trailer_no ? 'TRL ' + esc(a.trailer_no) + ' · ' : '') + esc(carrierOf(a)) + '</div></button>';
+        '<div class="dt">' + (a.direction === 'IN' ? '↓ ' : '↑ ') + esc(carrierOf(a)) + '</div>' +
+        '<div class="dl">' + (stale ? 'Since ' + esc(MON[pd(a.local_date).getMonth()] + ' ' + pd(a.local_date).getDate()) : fmtT(a.local_time)) + ' · ' + esc(a.ref_no) + '</div></button>';
     };
-    const open = LS.get('doors_open', true);
-    return '<details class="doors"' + (open ? ' open' : '') + '><summary><span>Doors now</span><b>' + used + ' of ' + all.length + ' in use</b></summary>' +
-      '<div class="dr-wrap">' + groups.map(([dir, list]) => '<div class="dr-grp"><div class="dr-lbl ' + dir.toLowerCase() + '">' + DIRNAME[dir] + '</div><div class="dr-grid">' + list.map(chip).join('') + '</div></div>').join('') + '</div>' +
-      (occ.some((a) => a.local_date < today) ? '<div class="hint" style="padding:0 12px 10px">A door showing an earlier date still has a load marked <b>At door</b> — open it and mark it Done.</div>' : '') +
-      '</details>';
+    return '<div class="doors" data-used="' + used + '" data-all="' + list.length + '"><div class="dr-h"><b>Doors</b><span>' + used + ' of ' + list.length + ' in use</span></div><div class="dr-grid">' + list.map(chip).join('') + '</div></div>' +
+      (occ.some((a) => a.local_date < today) ? '<div class="hint dr-note">A door showing an earlier date still has a load marked <b>At door</b>. Open it and mark it Done.</div>' : '');
   }
   // slot grid for a day: a break splits the day and the grid restarts when it ends (matches appt_day_slots in Supabase)
   function daySlots(st, h) {
@@ -1202,19 +1266,21 @@
       '<div class="list-row"><div class="grow"><div class="t">' + (b.start ? fmtT(b.start) + ' – ' + fmtT(b.end) : 'All day') + ' · ' + (b.direction === 'ALL' ? 'Both' : DIRNAME[b.direction]) + '</div><div class="s">' + esc(b.reason || '') + ' · by ' + esc(b.created_by || '') + '</div></div>' +
       (canEdit() ? '<button class="btn btn-ghost btn-sm" type="button" data-unblock="' + b.id + '">Remove</button>' : '') + '</div>').join('') + '</div></div>';
   }
-  function bkHtml(a, d, now) {
-    const late = a.status === 'BOOKED' && d === now.date && now.min > toMin(a.local_time) + 30;
-    return '<button type="button" class="bk ' + a.direction + ' ' + a.status + (late ? ' late' : '') + '" data-id="' + a.id + '">' +
-      '<div class="c">' + (a.status === 'DONE' ? '<span class="done-ck">✓</span>' : '') + esc(carrierOf(a)) + '</div><div class="r">' + esc(a.ref_no) + ' · ' + esc(a.trailer_type) + (a.local_time.slice(3) !== '00' && a.local_time.slice(3) !== '30' ? ' · ' + fmtT(a.local_time) : '') + '</div>' +
-      (a.ship && a.ship.length ? '<div class="ship-line">' + esc(shipTxt(a.ship)) + '</div>' : '') + ordLine(a) +
-      '<div class="m"><span class="st st-' + (late ? 'LATE' : a.status) + '">' + (late ? 'Late' : STATUS[a.status]) + '</span>' + (a.door ? '<span class="door">Door ' + esc(a.door) + '</span>' : '') + photoBadge(a) + ordFlags(a) + '</div></button>' +
-      quickBtn(a, d, now);
+  const isLate = (a, d, now) => a.status === 'BOOKED' && d === now.date && now.min > toMin(a.local_time) + 30;
+  function bkHtml(a, d, now, m) {   // m = the row's time, so a load at an odd time also shows its own
+    const late = isLate(a, d, now), q = quickBtn(a, d, now), odd = toMin(a.local_time) !== m;
+    return '<div class="load' + (q ? ' q' : '') + ' l-' + a.status + '"><button type="button" class="bk ' + a.direction + ' ' + a.status + (late ? ' late' : '') + '" data-id="' + a.id + '">' +
+      '<span class="bt">' + fmtT(a.local_time) + '<i>' + (a.direction === 'IN' ? '↓ In' : '↑ Out') + '</i></span>' +
+      '<span class="bi"><span class="c">' + esc(carrierOf(a)) + '</span><span class="r">' + esc(a.ref_no) + ' · ' + esc(a.trailer_type) + (odd ? '<span class="pc-only"> · ' + fmtT(a.local_time) + '</span>' : '') + ordLine(a) + '</span>' +
+      (a.ship && a.ship.length ? '<span class="ship-line">' + esc(shipTxt(a.ship)) + '</span>' : '') + ordFlags(a) + '</span>' +
+      '<span class="m">' + photoBadge(a) + (a.door ? '<span class="door">Door ' + esc(a.door) + '</span>' : '') +
+      '<span class="st st-' + (late ? 'LATE' : a.status) + '">' + (late ? 'Late' : (a.status === 'DONE' ? '✓ ' : '') + STATUS[a.status]) + '</span></span></button>' + q + '</div>';
   }
   // v2.4.0 — outbound loads: where the order goes and how many units, from ArcBest's open-orders list
   const OPEN_ST = ['BOOKED', 'ARRIVED', 'AT_DOOR'];
   function ordLine(a) {
     const o = a.direction === 'OUT' && a.order;
-    return o && o.found ? '<div class="ord-line">→ ' + esc([o.city, o.state].filter(Boolean).join(', ')) + ' · ' + esc(o.units) + ' unit' + (Number(o.units) === 1 ? '' : 's') + '</div>' : '';
+    return o && o.found ? '<span class="ord-line"> · ' + esc([o.city, o.state].filter(Boolean).join(', ')) + ' · ' + esc(o.units) + ' unit' + (Number(o.units) === 1 ? '' : 's') + '</span>' : '';
   }
   function ordFlags(a) {
     const o = a.direction === 'OUT' && a.order;
@@ -1236,8 +1302,8 @@
   function quickBtn(a, d, now) {
     if (isSched()) return '';   // the dock team checks trucks in
     if (d > now.date) return '';
-    if (a.status === 'BOOKED' || a.status === 'NO_SHOW') return '<button type="button" class="bk-quick" data-q="' + a.id + '">✓ Check in</button>';
-    if (a.status === 'ARRIVED') return '<button type="button" class="bk-quick door-q" data-q="' + a.id + '">Assign door →</button>';
+    if (a.status === 'BOOKED' || a.status === 'NO_SHOW') return '<button type="button" class="bk-quick" data-q="' + a.id + '">Check in</button>';
+    if (a.status === 'ARRIVED') return '<button type="button" class="bk-quick door-q" data-q="' + a.id + '">Assign door</button>';
     return '';
   }
   function quickCheckIn(id) {
@@ -1248,13 +1314,13 @@
     const checked = a.status === 'ARRIVED';
     const m = modal((checked ? 'Assign door' : 'Check in') + ' · ' + DIRNAME[a.direction],
       '<div style="font-weight:700;font-size:16px">' + esc(carrierOf(a)) + '</div><div class="hint" style="margin:2px 0 12px">PO/BOL ' + esc(a.ref_no) + ' · ' + fmtT(a.local_time) + ' · ' + esc(a.conf_no) + '</div>' +
-      '<div class="field"><label>Trailer #</label><input class="input" id="qTrl" value="' + esc(a.trailer_no || '') + '" autocapitalize="characters"></div>' +
+      '<div class="field"><label>Trailer #</label><input class="input" id="qTrl" autocomplete="off" autocorrect="off" spellcheck="false" value="' + esc(a.trailer_no || '') + '" autocapitalize="characters"></div>' +
       '<div class="lbl-sm">Tap the dock door</div><div class="q-doors">' +
         (doors.length ? doors.map((x) => '<button type="button" class="q-door" data-door="' + esc(x) + '">' + esc(x) + '</button>').join('') : '<div class="hint">No doors set up in Settings.</div>') + '</div>' +
       (checked ? '' : '<button type="button" class="btn btn-ghost btn-block" id="qOnly" style="margin-top:12px">Check in only — no door yet</button>') +
       '<div class="hint" style="margin-top:10px">Picking a door marks the load <b>At door</b>. If the carrier turned on notifications, they get the door number too.</div>',
       '<button class="btn btn-ghost" type="button" id="qOpen">Open full load</button><button class="btn btn-ghost" type="button" id="qX">Cancel</button>');
-    $('#qTrl', m.el).addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); });
+    $('#qTrl', m.el).addEventListener('input', (e) => retype(e.target, upper));
     $('#qX', m.el).onclick = () => m.close();
     $('#qOpen', m.el).onclick = () => { m.close(); apptModal(a.id); };
     const save = async (p, label) => {
@@ -1292,10 +1358,10 @@
       (a.notes ? '<dt>Carrier notes</dt><dd>' + esc(a.notes) + '</dd>' : '') + (a.cancel_reason && a.status === 'CANCELLED' ? '<dt>Cancel reason</dt><dd>' + esc(a.cancel_reason) + '</dd>' : '') +
       (a.arrived_at ? '<dt>Checked in</dt><dd>' + esc(fmtStamp(a.arrived_at)) + '</dd>' : '') + (a.done_at ? '<dt>Done</dt><dd>' + esc(fmtStamp(a.done_at)) + '</dd>' : '') + '</dl>' +
       '<div class="lbl-sm" style="margin-top:14px">Driver check-in</div>' +
-      '<div class="field"><label>Trucking company (actual carrier, if different from the booking)</label><input class="input" id="mAct" value="' + esc(a.actual_carrier || '') + '" placeholder="' + esc(a.carrier_name) + '"></div>' +
-      '<div class="row-2"><div class="field"><label>Driver name</label><input class="input" id="mDrv" value="' + esc(a.driver_name || '') + '"></div>' +
-      '<div class="field"><label>Driver phone</label><input class="input" id="mDph" type="tel" value="' + esc(a.driver_phone || '') + '"></div></div>' +
-      '<div class="row-2"><div class="field"><label>Trailer #</label><input class="input" id="mTrl" value="' + esc(a.trailer_no) + '" autocapitalize="characters"></div>' +
+      '<div class="field"><label>Trucking company (actual carrier, if different from the booking)</label><input class="input" id="mAct" autocomplete="off" autocorrect="off" spellcheck="false" value="' + esc(a.actual_carrier || '') + '" placeholder="' + esc(a.carrier_name) + '"></div>' +
+      '<div class="row-2"><div class="field"><label>Driver name</label><input class="input" id="mDrv" autocomplete="off" autocorrect="off" spellcheck="false" value="' + esc(a.driver_name || '') + '"></div>' +
+      '<div class="field"><label>Driver phone</label><input class="input" id="mDph" type="tel" inputmode="tel" autocomplete="off" value="' + esc(a.driver_phone || '') + '"></div></div>' +
+      '<div class="row-2"><div class="field"><label>Trailer #</label><input class="input" id="mTrl" autocomplete="off" autocorrect="off" spellcheck="false" value="' + esc(a.trailer_no) + '" autocapitalize="characters"></div>' +
       '<div class="field"><label>Dock door</label><select class="input" id="mDoor"' + (isSched() ? ' disabled' : '') + '>' + doorOptions(a.direction, a.door) + '</select></div></div>' +
       '<div class="field"><label>Team notes (not shown to carrier)</label><textarea class="input" id="mNotes" rows="2">' + esc(a.team_notes || '') + '</textarea></div>' +
       (isSched() ? '<div class="status-btns" style="margin-top:14px">' + (a.status === 'BOOKED' ? '<button class="btn btn-black" type="button" id="mMove2">Move to a different time</button><button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">✕ Cancel load</button>'
@@ -1312,8 +1378,8 @@
       (ed ? '<button class="btn btn-ghost" type="button" id="mMove">Reschedule</button>' : '') + '<button class="btn btn-black" type="button" id="mSave">Save</button>', true);
     $('#mClose', m.el).onclick = () => m.close();
     const stg = $('#mStage', m.el); if (stg) stg.onclick = () => printStagingSheets(a.local_date, [a]);
-    $('#mDph').addEventListener('input', (e) => { e.target.value = fmtPhone(e.target.value); });
-    $('#mTrl').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); });
+    $('#mDph').addEventListener('input', (e) => retype(e.target, fmtPhone));
+    $('#mTrl').addEventListener('input', (e) => retype(e.target, upper));
     const ph = wirePhotos(a, m, ed);
     const save = async (extra) => {
       const p = Object.assign({ door: $('#mDoor').value, team_notes: $('#mNotes').value, trailer_no: $('#mTrl').value,
@@ -1361,8 +1427,8 @@
       f('email', 'Carrier email (gets reminders and changes)', 'type="email" autocapitalize="off"') +
       '<div class="field"><label>Carrier notes</label><textarea class="input" id="ed_notes" rows="2">' + esc(a.notes || '') + '</textarea></div>',
     '<button class="btn btn-ghost" type="button" id="edX">Cancel</button><button class="btn btn-black" type="button" id="edGo">Save changes</button>', true);
-    ['ref_no', 'scac'].forEach((k) => $('#ed_' + k).addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); }));
-    $('#ed_phone').addEventListener('input', (e) => { e.target.value = fmtPhone(e.target.value); });
+    ['ref_no', 'scac'].forEach((k) => $('#ed_' + k).addEventListener('input', (e) => retype(e.target, upper)));
+    $('#ed_phone').addEventListener('input', (e) => retype(e.target, fmtPhone));
     const back = () => { m.close(); if (findAppt(a.id)) apptModal(a.id); };
     $('#edX', m.el).onclick = back;
     $('#edGo', m.el).onclick = async () => {
@@ -1468,17 +1534,17 @@
     if (!canBook()) { toast('View-only users cannot book.', true); return; }
     const date = o.date || S.team.date || ctNow().date, dir = o.dir || 'IN';
     const m = modal('Book for a carrier', '<div class="hint" style="margin-bottom:12px">More than one load? <button type="button" class="link-btn" id="tbMany">Book several at once</button></div>' +
-      '<div class="seg" id="tbDir" style="margin-bottom:14px"><button type="button" data-d="IN" class="' + (dir === 'IN' ? 'on' : '') + '">Inbound</button><button type="button" data-d="OUT" class="' + (dir === 'OUT' ? 'on' : '') + '">Outbound</button></div>' +
-      '<div class="row-2"><div class="field"><label>Date</label><input class="input" type="date" id="tbDate" value="' + date + '"></div><div class="field"><label>Time</label><select class="input" id="tbTime"></select></div></div><div id="tbNote"></div>' +
-      '<div class="row-2"><div class="field"><label>PO / BOL *</label><input class="input" id="tb_ref_no" autocapitalize="characters"></div>' +
-      '<div class="field"><label>Trailer type *</label><select class="input" id="tb_trailer_type"><option value="">—</option>' + TRAILERS.map((t) => '<option>' + esc(t) + '</option>').join('') + '</select></div></div>' +
-      '<div class="row-2"><div class="field"><label>Carrier *</label><input class="input" id="tb_carrier_name"></div><div class="field"><label>SCAC / MC</label><input class="input" id="tb_scac" autocapitalize="characters"></div></div>' +
-      '<div class="field"><label>Trucking company hauling it (if booked through a broker)</label><input class="input" id="tb_actual_carrier"></div>' +
-      '<div class="row-2"><div class="field"><label>Contact</label><input class="input" id="tb_contact_name"></div><div class="field"><label>Phone</label><input class="input" id="tb_phone" type="tel"></div></div>' +
-      '<div id="tbOrd" style="margin:-4px 0 12px"></div>' +
-      '<div class="field"><label>Carrier email (gets the confirmation)</label><input class="input" id="tb_email" type="email" autocapitalize="off"></div>' +
-      '<div class="field"><label>Team notes</label><input class="input" id="tb_team_notes"></div>' +
-      '<label class="switch lwh-only"><input type="checkbox" id="tbForce"> Override (allow full, blocked or short-notice times)</label>',
+      '<div class="seg" id="tbDir" style="margin-bottom:14px"><button type="button" data-d="IN" class="' + (dir === 'IN' ? 'on' : '') + '">↓ Inbound</button><button type="button" data-d="OUT" class="' + (dir === 'OUT' ? 'on' : '') + '">↑ Outbound</button></div>' +
+      '<div class="row-2"><div class="field"><label for="tb_ref_no" id="tbRefL"></label><input class="input" id="tb_ref_no" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"></div>' +
+      '<div class="field"><label for="tb_carrier_name">Carrier *</label><input class="input" id="tb_carrier_name" autocapitalize="words" autocomplete="off" autocorrect="off" spellcheck="false"></div></div><div id="tbOrd"></div>' +
+      '<div class="field"><label for="tb_trailer_type">Trailer type *</label><select class="input" id="tb_trailer_type"><option value="">Pick one</option>' + TRAILERS.map((t) => '<option>' + esc(t) + '</option>').join('') + '</select></div>' +
+      '<div class="row-2 keep2"><div class="field"><label for="tbDate">Date</label><input class="input" type="date" id="tbDate" value="' + date + '"></div><div class="field"><label for="tbTime">Time *</label><select class="input" id="tbTime"></select></div></div><div id="tbNote"></div>' +
+      '<details class="more-d"' + (isPhone() ? '' : ' open') + '><summary><b>More details</b><span>Contact, email, trucking company, notes</span></summary>' +
+      '<div class="row-2"><div class="field"><label for="tb_actual_carrier">Trucking company, if booked by a broker</label><input class="input" id="tb_actual_carrier" autocapitalize="words" autocomplete="off" autocorrect="off" spellcheck="false"></div><div class="field"><label for="tb_scac">SCAC / MC</label><input class="input" id="tb_scac" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"></div></div>' +
+      '<div class="row-2"><div class="field"><label for="tb_contact_name">Contact</label><input class="input" id="tb_contact_name" autocapitalize="words" autocomplete="off" autocorrect="off" spellcheck="false"></div><div class="field"><label for="tb_phone">Phone</label><input class="input" id="tb_phone" type="tel" inputmode="tel" autocomplete="off"></div></div>' +
+      '<div class="field"><label for="tb_email">Carrier email (gets the confirmation)</label><input class="input" id="tb_email" type="email" inputmode="email" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></div>' +
+      '<div class="field"><label for="tb_team_notes">Team notes</label><input class="input" id="tb_team_notes" autocomplete="off"></div>' +
+      '<label class="switch lwh-only"><input type="checkbox" id="tbForce"> Override (allow full, blocked or short-notice times)</label></details>',
     '<button class="btn btn-ghost" type="button" id="tbX">Close</button><button class="btn btn-red" type="button" id="tbGo">Book</button>', true);
     let d0 = dir;
     const tt = teamTimes({ sel: '#tbTime', note: '#tbNote', force: '#tbForce', dir: () => d0, date: () => $('#tbDate').value, setDate: (d) => { $('#tbDate').value = d; } });
@@ -1487,8 +1553,10 @@
       const bi = LS.get('team_batch_info', {}); Object.keys(S.batch.f).forEach((k) => { if (!S.batch.f[k]) S.batch.f[k] = bi[k] || ''; });
       if (ref) S.batch.rows = [Object.assign(newRow(), { ref: d0 === 'OUT' ? ref.replace(/\D/g, '').slice(0, 9) : ref, carrier: v('actual_carrier') }), newRow(), newRow()];
       m.close(); go('tbatch'); };
-    m.el.dataset.dir = d0;
-    $$('#tbDir button').forEach((b) => b.onclick = () => { d0 = b.dataset.d; m.el.dataset.dir = d0; $$('#tbDir button').forEach((x) => x.classList.toggle('on', x === b)); load(); });
+    // outbound order numbers are 9 digits, so phones show the number pad; inbound POs can have letters
+    const refMode = () => { const o9 = d0 === 'OUT'; $('#tbRefL').textContent = o9 ? 'ArcBest order # *' : 'PO / BOL *'; $('#tb_ref_no').setAttribute('inputmode', o9 ? 'numeric' : 'text'); };
+    m.el.dataset.dir = d0; refMode();
+    $$('#tbDir button').forEach((b) => b.onclick = () => { d0 = b.dataset.d; m.el.dataset.dir = d0; refMode(); $$('#tbDir button').forEach((x) => x.classList.toggle('on', x === b)); load(); });
     $('#tbDate').onchange = load; load();
     let tbSeq = 0;
     const tbCheck = async () => {
@@ -1502,9 +1570,10 @@
         const ob = $('#tbOpen'); if (ob) ob.onclick = () => openTeamLoad(confIn(r.dup_message), v);
       } catch (e) { box.innerHTML = ''; }
     };
-    $('#tb_ref_no').addEventListener('input', tbCheck);
+    $('#tb_ref_no').addEventListener('input', (e) => { retype(e.target, upper); tbCheck(); });
+    $('#tb_scac').addEventListener('input', (e) => retype(e.target, upper));
     $$('#tbDir button').forEach((b) => b.addEventListener('click', tbCheck));
-    $('#tb_phone').addEventListener('input', (e) => { e.target.value = fmtPhone(e.target.value); });
+    $('#tb_phone').addEventListener('input', (e) => retype(e.target, fmtPhone));
     $('#tbX', m.el).onclick = m.close;
     $('#tbGo', m.el).onclick = async () => {
       const p = { direction: d0, start: $('#tbTime').value };
@@ -1513,7 +1582,7 @@
       busy(true, 'Booking…');
       try {
         const r = await trpc('appt_admin_book', { p, p_force: $('#tbForce').checked });
-        if (!r.ok) { refusal($('#tbNote'), overrideTip(r), { dir: d0, after: p.start, team: true, use: tt.use, open: (c) => openTeamLoad(c, p.ref_no) }); return; }
+        if (!r.ok) { refusal($('#tbNote'), overrideTip(r), { dir: d0, after: p.start, team: true, use: tt.use, open: (c) => openTeamLoad(c, p.ref_no) }); $('#tbNote').scrollIntoView({ block: 'center' }); return; }
         m.close(); toast('Booked ' + r.appointment.conf_no + (p.email ? '. Confirmation emailed.' : '.'));
         S.team.date = r.appointment.local_date; if (S.view === 'board') await refreshBoard(); else if (S.view === 'calendar') await loadCal(); else go('board');
       } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }
@@ -1834,7 +1903,7 @@
     return '<div class="ph-sec ph-top"><div class="ph-head"><div class="lbl-sm" style="margin:0">Trailer photos</div><span id="phNeed" class="ph-need"></span></div>' +
       (ed ? '<div class="ph-shoot">' + SHOTS(a.direction).map((k) => '<label class="ph-shot' + (k[0] === 'damage' ? ' dmg' : '') + '" data-k="' + k[0] + '">' +
           '<input type="file" accept="image/*" capture="environment" hidden><span class="ic">📷</span><span class="nm">' + esc(k[1]) + '</span><span class="ck" data-ck="' + k[0] + '"></span></label>').join('') + '</div>' +
-        '<div class="ph-row"><div class="field" style="margin:0;flex:1"><label>Seal #</label><input class="input" id="mSeal" value="' + esc(a.seal_no || '') + '" autocapitalize="characters" inputmode="text" placeholder="Seal number"></div>' +
+        '<div class="ph-row"><div class="field" style="margin:0;flex:1"><label>Seal #</label><input class="input" id="mSeal" autocomplete="off" autocorrect="off" spellcheck="false" value="' + esc(a.seal_no || '') + '" autocapitalize="characters" inputmode="text" placeholder="Seal number"></div>' +
         '<div class="field" style="margin:0;flex:2"><label>Note (next photo)</label><input class="input" id="phNote" placeholder="e.g. crushed corner, pallet 3" maxlength="200"></div></div>' +
         '<div class="ph-q" id="phQ" hidden></div>' +
         '<details class="ph-more"><summary>More photo types · add from library · print</summary><div class="ph-btns">' +
@@ -1917,7 +1986,7 @@
         add(e.target.files, inp.dataset.k || inp.closest('.ph-shot').dataset.k); e.target.value = '';
       });
       $('#phPick', m.el).onchange = (e) => { add(e.target.files, $('#phPickKind', m.el).value); e.target.value = ''; };
-      $('#mSeal', m.el).addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); });
+      $('#mSeal', m.el).addEventListener('input', (e) => retype(e.target, upper));
     }
     $('#phPrint', m.el).onclick = () => printPhotoRecord(Object.assign({}, a, { seal_no: ($('#mSeal') || {}).value || a.seal_no }), st.photos);
     load();
@@ -1957,9 +2026,9 @@
 
   function photoBadge(a) {
     const n = a.photos || 0;
-    if (a.damage) return '<span class="ph-badge dmg" title="Damage photos on this load">📷 ' + n + ' · damage</span>';
-    if (n) return '<span class="ph-badge' + (n < PHOTO_MIN && a.status === 'DONE' ? ' short' : '') + '" title="Trailer photos">📷 ' + n + '</span>';
-    return a.status === 'DONE' ? '<span class="ph-badge short" title="No photos on this load">📷 0</span>' : '';
+    if (a.damage) return '<span class="ph-badge dmg" title="Damage photos on this load">' + n + ' photo' + (n === 1 ? '' : 's') + ', damage</span>';
+    if (n) return '<span class="ph-badge' + (n < PHOTO_MIN && a.status === 'DONE' ? ' short' : '') + '" title="Trailer photos">' + n + ' photo' + (n === 1 ? '' : 's') + '</span>';
+    return a.status === 'DONE' ? '<span class="ph-badge short" title="No photos on this load">No photos</span>' : '';
   }
   function printDockSheet(d, appts) {
     const at = siteInfo();
@@ -2230,7 +2299,7 @@
         (open || list.length ? '<div class="cl in' + full(ni, st.daily_max_in) + '"><span>In</span><b>' + ni + (st.daily_max_in ? '<small>/' + st.daily_max_in + '</small>' : '') + '</b></div>' + bar(ni, st.daily_max_in, 'in') +
           '<div class="cl out' + full(no, st.daily_max_out) + '"><span>Out</span><b>' + no + (st.daily_max_out ? '<small>/' + st.daily_max_out + '</small>' : '') + '</b></div>' + bar(no, st.daily_max_out, 'out')
           : '<div class="cx">Closed</div>') +
-        (blk.length ? '<div class="cb">⛔ ' + esc(blk[0].reason || 'Blocked') + (blk.length > 1 ? ' +' + (blk.length - 1) : '') + '</div>' : '') + '</button>';
+        (blk.length ? '<div class="cb">' + esc(blk[0].reason || 'Blocked') + (blk.length > 1 ? ' +' + (blk.length - 1) : '') + '</div>' : '') + '</button>';
     }).join('');
     $$('#cal .cal-d').forEach((b) => b.onclick = () => { S.team.calSel = b.dataset.d; renderCal(); const el = $('#cDay'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     renderCalDay();
@@ -2249,7 +2318,7 @@
       '<div class="chips-r">' + (a.door ? '<span class="door-chip">Door ' + esc(a.door) + '</span>' : '') + '<span class="st st-' + a.status + '">' + STATUS[a.status] + '</span></div></div>';
     el.innerHTML = '<div class="card" style="margin-top:16px"><div class="card-head"><h2>' + esc(fmtD(d, true)) + ' · ' + ni + ' in · ' + (live.length - ni) + ' out</h2>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" type="button" id="cdPrint">Print dock sheet</button><button class="btn btn-ghost btn-sm" type="button" id="cdWms">Email WMS list</button><button class="btn btn-ghost btn-sm" type="button" id="cdBoard">Open dock board</button>' + (canEdit() ? '<button class="btn btn-red btn-sm" type="button" id="cdBook">+ Book</button>' : '') + '</div></div>' +
-      '<div class="card-body flush">' + (blk.length ? blk.map((b) => '<div class="list-row"><div class="grow s">⛔ ' + (b.start ? fmtT(b.start) + ' – ' + fmtT(b.end) : 'All day') + ' · ' + esc(b.reason || 'Blocked') + '</div></div>').join('') : '') +
+      '<div class="card-body flush">' + (blk.length ? blk.map((b) => '<div class="list-row"><div class="grow s">' + (b.start ? fmtT(b.start) + ' – ' + fmtT(b.end) : 'All day') + ' · ' + esc(b.reason || 'Blocked') + '</div></div>').join('') : '') +
       (list.length ? list.map(row).join('') : '<div class="empty">No appointments this day.</div>') + '</div></div>';
     $$('#cDay .cal-row').forEach((r) => r.onclick = () => apptModal(Number(r.dataset.id)));
     $('#cdBoard').onclick = () => { S.team.date = d; go('board'); };
