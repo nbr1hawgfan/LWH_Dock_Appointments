@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '3.2.0';
+  const VERSION = '3.3.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -1093,7 +1093,7 @@
       (canBook() ? '<button class="btn btn-red btn-sm" type="button" id="bBook">Book a load</button>' : '') + '</div>' +
       '<button type="button" class="glance-btn" id="bGlance"></button>' +
       '<section class="glance" aria-label="Day at a glance"><div class="gl-top"><div class="week" id="week"></div><div class="tiles" id="tiles"></div></div><div id="doors"></div></section>' +
-      '<section class="sched" aria-label="Schedule"><div class="sched-top"><div class="ftabs" id="ftabs"></div><button type="button" class="link-btn" id="bPast"></button></div><div id="lanes"><div class="skel" style="height:300px"></div></div></section>';
+      '<section class="units" id="units" aria-label="Units to stage" hidden></section><section class="sched" aria-label="Schedule"><div class="sched-top"><div class="ftabs" id="ftabs"></div><button type="button" class="link-btn" id="bPast"></button></div><div id="lanes"><div class="skel" style="height:300px"></div></div></section>';
     document.body.classList.toggle('gl-open', !!S.team.glance);
     $('#bGlance').onclick = () => { S.team.glance = !S.team.glance; document.body.classList.toggle('gl-open', S.team.glance); renderBoard(); };
     $('#bPast').onclick = () => { S.team.showPast = !S.team.showPast; renderBoard(); };
@@ -1157,6 +1157,7 @@
     $$('#ftabs [data-f], #tiles [data-f]').forEach((b) => b.onclick = () => setFocus(b.dataset.f));
     $('#doors').innerHTML = doorsHtml(R, ws, today, focus);
     $$('#doors [data-id]').forEach((b) => b.onclick = () => apptModal(Number(b.dataset.id)));
+    renderUnits(live, focus);
     const du = $('#doors .doors'), open = !!S.team.glance;
     $('#bGlance').innerHTML = '<span><b>' + onSite + '</b> on site</span>' + (nLate ? '<span class="late">' + nLate + ' late</span>' : '') + (du ? '<span><b>' + du.dataset.used + '</b> of ' + du.dataset.all + ' doors in use</span>' : '') + '<i aria-hidden="true">' + (open ? '▴' : '▾') + '</i>';
     $('#bGlance').setAttribute('aria-expanded', String(open));
@@ -1277,6 +1278,65 @@
       '<span class="st st-' + (late ? 'LATE' : a.status) + '">' + (late ? 'Late' : (a.status === 'DONE' ? '✓ ' : '') + STATUS[a.status]) + '</span></span></button>' + q + '</div>';
   }
   // v2.4.0 — outbound loads: where the order goes and how many units, from ArcBest's open-orders list
+  // v3.3.0 — units to stage: the day's outbound loads that are not at a door yet, added up by unit (from ArcBest's open-orders list),
+  // so the people pulling don't have to open each appointment. Units at a door are listed apart; done, cancelled and no-show loads drop off.
+  // California-only units are never added together with regular ones.
+  function unitTotals(list) {
+    const by = {}, missing = [];
+    list.slice().sort((x, y) => x.local_time.localeCompare(y.local_time)).forEach((a) => {
+      const lines = (a.order && a.order.found && a.order.lines) || [];
+      if (!lines.length) { missing.push(a); return; }
+      lines.forEach((l) => {
+        const ca = /california/i.test(l.ship_to || ''), q = Number(l.qty) || 0, k = (l.item || l.model) + (ca ? '|ca' : '');
+        const u = by[k] || (by[k] = { item: l.item || '', model: l.model || l.item || '', ca, qty: 0, loads: [] });
+        u.qty += q;
+        const x = u.loads.find((z) => z.a.id === a.id); if (x) x.qty += q; else u.loads.push({ a, qty: q });
+      });
+    });
+    const rows = Object.values(by);   // in the order they are needed: earliest appointment first
+    return { rows, missing, units: rows.reduce((t, u) => t + u.qty, 0) };
+  }
+  const nUnits = (n) => n + ' unit' + (n === 1 ? '' : 's'), nLoads = (n) => n + ' load' + (n === 1 ? '' : 's');
+  function unitsOf(live) {
+    const out = live.filter((a) => a.direction === 'OUT');
+    const todo = out.filter((a) => a.status === 'BOOKED' || a.status === 'ARRIVED'), door = out.filter((a) => a.status === 'AT_DOOR');
+    return { todo, door, T: unitTotals(todo), D: unitTotals(door) };
+  }
+  function renderUnits(live, focus) {
+    const el = $('#units'), { todo, door, T, D } = unitsOf(live);
+    el.hidden = focus === 'IN' || !(todo.length || door.length);
+    if (el.hidden) { el.innerHTML = ''; return; }
+    const open = LS.get('units_open', false);
+    const table = (X) => '<div class="u-list">' + X.rows.map((u) => '<div class="u-row"><div class="u-q">' + esc(u.qty) + '</div><div class="u-m"><b>' + esc(u.model) + '</b>' + (u.ca ? ' <span class="u-ca">CA only</span>' : '') + '<span>' + esc(u.item) + '</span></div>' +
+      '<div class="u-l">' + u.loads.map((x) => '<button type="button" data-id="' + x.a.id + '">' + (u.loads.length > 1 ? '<b>' + esc(x.qty) + '</b> for ' : '') + fmtT(x.a.local_time) + ' · ' + esc(x.a.ref_no) + '</button>').join('') + '</div></div>').join('') + '</div>' +
+      (X.missing.length ? '<div class="u-miss"><b>No unit info for ' + nLoads(X.missing.length) + ', check the BOL:</b> ' + X.missing.map((a) => '<button type="button" data-id="' + a.id + '">' + fmtT(a.local_time) + ' · ' + esc(a.ref_no) + '</button>').join('') + '</div>' : '');
+    el.innerHTML = '<button type="button" class="u-bar" aria-expanded="' + open + '"><b>Units to stage</b><span>' + (todo.length ? nUnits(T.units) + ' on ' + nLoads(todo.length) : 'None left') + (T.missing.length ? ' (' + T.missing.length + ' with no unit info)' : '') + '</span><i aria-hidden="true">' + (open ? '▴' : '▾') + '</i></button>' +
+      (open ? '<div class="u-body">' + (todo.length ? table(T) : '') + (door.length ? '<div class="u-h">At a door now: ' + nUnits(D.units) + ' on ' + nLoads(door.length) + '</div>' + table(D) : '') +
+        (todo.length ? '<div class="u-foot"><button type="button" class="btn btn-ghost btn-sm" id="uPrint">Print this list</button></div>' : '') + '</div>' : '');
+    $('.u-bar', el).onclick = () => { LS.set('units_open', !open); if (!open && window.lwhTrack) window.lwhTrack('units_to_stage'); renderUnits(live, focus); };
+    $$('[data-id]', el).forEach((b) => b.onclick = () => apptModal(Number(b.dataset.id)));
+    const pr = $('#uPrint'); if (pr) pr.onclick = () => printUnits(S.team.date, todo);
+  }
+  function printUnits(d, todo) {
+    const T = unitTotals(todo), at = siteInfo();
+    const printed = esc(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+    const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Units to stage ' + d + '</title><style>' +
+      '@page{size:letter portrait;margin:0.4in}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      '.ban{display:flex;justify-content:space-between;align-items:flex-end;background:#16181B;color:#fff;padding:9px 12px}.t1{font-size:11px}.t2{font-size:24px;font-weight:bold}.r{text-align:right}.t3{font-size:16px;font-weight:bold}.m2{font-size:11px}' +
+      'table{width:100%;border-collapse:collapse;margin-top:8px}thead{display:table-header-group}tr{break-inside:avoid}th{text-align:left;font-size:12px;padding:6px 8px;border-bottom:2px solid #16181B}td{border-bottom:1px solid #888;padding:9px 8px;font-size:14px;vertical-align:top}' +
+      '.q{font-size:24px;font-weight:bold;width:60px;text-align:center}.s{font-size:12px;color:#333}.ld{font-size:12.5px;white-space:nowrap;line-height:1.5}.box{display:inline-block;width:20px;height:20px;border:2px solid #111}.ck{width:60px;text-align:center}.ca{background:#16181B;color:#fff;font-size:10px;font-weight:bold;padding:1px 5px}' +
+      '.miss{margin-top:12px;border:2px solid #16181B;padding:8px 10px;font-size:13px}.bar{background:#16181B;padding:10px;text-align:center}.bar button{font-size:15px;padding:8px 18px;margin:0 6px;cursor:pointer}' +
+      '@media print{.bar{display:none}}@media screen{body{background:#ddd}.pg{background:#fff;width:8.5in;min-height:11in;margin:14px auto;padding:0.4in}}</style></head><body><div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()">Close</button></div>' +
+      '<section class="pg"><div class="ban"><div><div class="t1">' + esc(joinDot('Logistics Warehouse · ArcBest', at.street)) + '</div><div class="t2">↑ Units to stage</div></div><div class="r"><div class="t3">' + esc(fmtD(d, true)) + '</div><div class="m2">' + nUnits(T.units) + ' on ' + nLoads(todo.length) + ' · Printed ' + printed + '</div></div></div>' +
+      '<table><thead><tr><th style="text-align:center">Qty</th><th>Unit</th><th>For</th><th class="ck">Staged</th></tr></thead><tbody>' +
+      T.rows.map((u) => '<tr><td class="q">' + esc(u.qty) + '</td><td><b>' + esc(u.model) + '</b>' + (u.ca ? ' <span class="ca">CA ONLY</span>' : '') + '<div class="s">' + esc(u.item) + '</div></td><td class="ld">' + u.loads.map((x) => '<div><b>' + esc(x.qty) + '</b> for ' + fmtT(x.a.local_time) + ' · ' + esc(x.a.ref_no) + '</div>').join('') + '</td><td class="ck"><span class="box"></span></td></tr>').join('') + '</tbody></table>' +
+      (T.missing.length ? '<div class="miss"><b>No unit info, check the BOL:</b> ' + T.missing.map((a) => fmtT(a.local_time) + ' · ' + esc(a.ref_no)).join(', ') + '</div>' : '') +
+      '</section><script>setTimeout(function(){window.print()},400)<\/script></body></html>';
+    const w = window.open('', '_blank');
+    if (!w) { toast('Allow pop-ups for this site to print the list.', true); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  }
+
   const OPEN_ST = ['BOOKED', 'ARRIVED', 'AT_DOOR'];
   function ordLine(a) {
     const o = a.direction === 'OUT' && a.order;

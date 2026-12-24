@@ -401,3 +401,25 @@ body.tv-mode { background: #0E1012; }
   body.team .brandbar { border-bottom: 4px solid #B3201A; } .week .wc { font-weight: 500; font-size: 12.5px; }
   .tabbar { border-top-color: #8D959C; }
 }
+
+/* ---------- units to stage (v3.3.0) ---------- */
+.units { background: #fff; border: 1px solid var(--line); border-radius: var(--r); margin-bottom: 14px; }
+.units[hidden] { display: none; }
+.units button { font: inherit; cursor: pointer; }
+.u-bar { width: 100%; min-height: 46px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; background: none; border: 0; padding: 8px 16px; font-size: 16px !important; color: var(--ink); text-align: left; }
+.u-bar i { margin-left: auto; font-style: normal; }
+.u-body { border-top: 1px solid var(--line); }
+.u-row { display: grid; grid-template-columns: 54px minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: center; padding: 9px 16px; border-bottom: 1px solid var(--line-2); }
+.u-q { font-size: 26px; font-weight: 700; text-align: center; line-height: 1; }
+.u-m b { font-size: 16.5px; } .u-m > span:last-child { display: block; font-size: 14px; color: var(--ink-2); }
+.u-m .u-ca { background: var(--ink); color: #fff; font-size: 13px; font-weight: 700; border-radius: 5px; padding: 1px 7px; white-space: nowrap; }
+.u-l { display: flex; flex-wrap: wrap; gap: 6px; }
+.u-l button, .u-miss button { background: #fff; border: 1px solid var(--edge); border-radius: 7px; min-height: 36px; padding: 4px 10px; font-size: 14.5px; color: var(--ink); }
+.u-l button:hover, .u-miss button:hover { border-color: var(--ink); background: var(--line-2); }
+.u-h { background: #E4EEFC; font-weight: 700; padding: 9px 16px; }
+.u-miss { padding: 10px 16px; background: #FFF3D6; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.u-foot { padding: 10px 16px; }
+@media (max-width: 720px) {
+  .units { margin-bottom: 8px; } .u-bar { padding: 8px 14px; font-size: 15px !important; }
+  .u-row { grid-template-columns: 42px minmax(0, 1fr); gap: 6px 10px; padding: 11px 12px; align-items: start; } .u-l { grid-column: 2; } .u-l button, .u-miss button { min-height: 44px; }
+}
