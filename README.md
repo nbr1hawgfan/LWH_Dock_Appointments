@@ -51,8 +51,8 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase. Af
 - **Quick check-in from the board:** today's booked loads show a **✓ Check in** bar under the card. Tap it, fix the trailer # if needed, tap the dock door → the load is checked in and **At door** in one step (or "Check in only — no door yet"). Checked-in loads show **Assign door →**.
 
 ## Look and layout (v3.0.0)
-White, gray and black on every screen (team and carrier). Styles live in `assets/css/clean.css`, loaded after `theme.css` and `app.css`.
-- **Color only says how a truck is doing:** amber = checked in and waiting · blue = at a door · red = late, no-show or a problem · gray check = done. Inbound and outbound are told apart by arrow and word; the booking banners are white (inbound) and black (outbound) so nobody books the wrong way.
+White, gray and black on every screen (team and carrier). v3.2.0: near-black, larger text for bright offices, a dark top bar, tinted rows and solid status labels (green = done). Styles live in `assets/css/clean.css`, loaded after `theme.css` and `app.css`.
+- **Color only says how a truck is doing:** amber = checked in and waiting · blue = at a door · red = late, no-show or a problem · green = done. Inbound and outbound are told apart by arrow and word; the booking banners are white (inbound) and black (outbound) so nobody books the wrong way.
 - **Dock Board, PC:** the week, counts and doors sit in one strip on top; the schedule uses the full width. Print, Email WMS list and Show cancelled are under **Print and email**. Past times nobody booked are hidden behind a link.
 - **Doors:** each door shows once, even when it is set up for both inbound and outbound. A door still holding a load from an earlier day turns amber.
 - **Dock Board, phones:** menu along the bottom (Board / Book / Search / More). Loads still to work come first; finished loads and open times are one tap away. Tap the "on site / late / doors" line for the week, counts, doors and printing. Tap the date to jump to another day. Each phone/PC remembers Both / Inbound / Outbound.
