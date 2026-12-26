@@ -119,3 +119,4 @@ body .brandbar, body.team .brandbar { border-bottom: 0 !important; }
 .glance .week button:not(.on) { background: none; } .glance .week button:not(.on):hover { background: var(--k3); }
 .board-ctrl h1, .cal-head h1, main h1 { font-family: var(--big); font-weight: 900; }
 @media (max-width: 720px) { body.team .brandbar { border-bottom: 4px solid var(--brand) !important; } }
+.utility .wx-mini b, .utility .wx-mini span { color: #fff !important; }
