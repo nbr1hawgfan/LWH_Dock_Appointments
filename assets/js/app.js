@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '3.4.0';
+  const VERSION = '4.0.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -210,7 +210,7 @@
     const nav = $('#nav');
     document.body.classList.toggle('sched', isSched());   // hides Override, door and WMS email controls (the server refuses them too)
     const items = teamMode()
-      ? [['board', 'Dock Board'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['tbatch', 'Book Several'], ['search', 'Search'],
+      ? [['board', 'Dock Board'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['tbatch', 'Book Several'], ['search', 'Search'], ['stats', 'Performance'],
           ['people', 'Who\'s Booking'], ['blocks', 'Block Time'], ['settings', 'Settings'], ['tvopen', 'Dock TV ↗']]
           .filter(([v]) => (v === 'people' ? LS.get('team_shared', null) === false : true) && !(isSched() && LWH_ONLY.includes(v)))
       : [['home', 'Home'], ['book', 'Book'], ['mine', 'My Appointments'], ['find', 'Find']];
@@ -268,7 +268,8 @@
     S.view = v;
     dirTheme('');
     // v2.3.0 — wide-screen layout for the LWH team screens (CSS only applies on screens 1280px and wider; phones unchanged)
-    document.body.classList.toggle('team-wide', teamMode() && ['board', 'tbook', 'tbatch', 'calendar', 'shipments', 'search', 'people', 'blocks', 'settings'].includes(v));
+    document.body.classList.toggle('team-wide', teamMode() && ['board', 'tbook', 'tbatch', 'calendar', 'shipments', 'search', 'people', 'blocks', 'settings', 'stats'].includes(v));
+    document.body.classList.toggle('view-home', v === 'home');
     document.body.classList.toggle('view-board', teamMode() && (v === 'board' || v === 'tbook'));
     usageScreen(v);
     clearInterval(S.team.timer); S.team.timer = null;
@@ -279,7 +280,7 @@
     history.replaceState(null, '', u.pathname + u.search);
     renderChrome();
     window.scrollTo(0, 0);
-    const R = { home: vHome, book: vBook, details: vDetails, done: vDone, mine: vMine, find: vFind, manage: vManage, login: vLogin, batch: vBatch, tbatch: vBatch, board: vBoard, calendar: vCalendar, shipments: vShipments, tbook: () => teamBookModal({}), search: vSearch, people: vPeople, blocks: vBlocks, settings: vSettings, tv: vTV }[v];
+    const R = { home: vHome, book: vBook, details: vDetails, done: vDone, mine: vMine, find: vFind, manage: vManage, login: vLogin, batch: vBatch, tbatch: vBatch, board: vBoard, calendar: vCalendar, shipments: vShipments, tbook: () => teamBookModal({}), search: vSearch, people: vPeople, blocks: vBlocks, settings: vSettings, stats: vStats, tv: vTV }[v];
     if (v === 'tbook') { S.view = 'board'; renderChrome(); vBoard(); teamBookModal({}); return; }
     (R || vHome)();
   }
@@ -297,18 +298,18 @@
     const cutTxt = c.next_day_cutoff ? 'Next-day appointments must be booked by ' + fmtT(c.next_day_cutoff) + ' the business day before.' : '';
     const hrsTxt = hrs.length ? (DOW[hrs[0].dow] + '–' + DOW[hrs[hrs.length - 1].dow] + ' · ' + fmtT(hrs[0].open) + ' – ' + fmtT(hrs[0].close) + (brTxt ? ' · ' + brTxt : '')) : '';
     app().innerHTML =
-      '<div class="hero"><h1>Schedule a dock appointment</h1>' +
-      '<p>Book, change or cancel your pickup or delivery in about a minute. You\'ll get a confirmation by email.</p>' +
-      (multiSite() ? '<div class="site-now"><b>' + esc(siteName(c.site_id)) + '</b><button type="button" class="link-btn" id="chgSite">Change location</button></div>' : '') +
-      '<div class="addr">' + esc(c.site_address) + '</div>' +
-      (hrsTxt ? '<div class="hint" style="margin-top:4px">Dock hours: ' + esc(hrsTxt) + '</div>' : '') + (cutTxt ? '<div class="hint" style="margin-top:2px"><b>' + esc(cutTxt) + '</b></div>' : '') + entryPhoto() + mapEmbed(200) + '</div>' +
+      '<section class="ch"><div class="ch-say"><h1>Book your dock time.</h1>' +
+      '<p>Pickup or delivery, in about a minute. Your confirmation comes by email.</p>' +
       '<div class="dir-pick">' +
-      '<button class="dir-btn" type="button" data-d="IN"><span class="tag">Delivering to us</span><b>Inbound</b><span>Drop off / unload at our dock</span></button>' +
-      '<button class="dir-btn out" type="button" data-d="OUT"><span class="tag">Picking up from us</span><b>Outbound</b><span>Pick up / load at our dock</span></button></div>' +
-      '<button type="button" class="batch-cta" id="goBatch"><b>Booking several loads?</b><span>Book up to ' + batchMax() + ' loads for one day at once (53\' dry vans)</span><i>›</i></button>' +
+      '<button class="dir-btn" type="button" data-d="IN"><span class="tag">Delivering to us</span><b>Inbound</b><span class="nx" id="nxIN">Drop off at our dock</span></button>' +
+      '<button class="dir-btn out" type="button" data-d="OUT"><span class="tag">Picking up from us</span><b>Outbound</b><span class="nx" id="nxOUT">Pick up at our dock</span></button></div>' +
+      '<div class="ch-links"><button type="button" id="goBatch">Book several loads</button><button type="button" id="qFind">Find an appointment</button><button type="button" id="qMine">My appointments</button></div></div>' +
+      '<div class="ch-where"><b>' + esc(c.site_address) + '</b>' + (multiSite() ? '<button type="button" class="link-btn" id="chgSite">Change location</button>' : '') +
+      (hrsTxt ? '<span>' + esc(hrsTxt) + '</span>' : '') + (cutTxt ? '<span>' + esc(cutTxt) + '</span>' : '') + '</div></section>' +
       (mine.length ? '<div class="card"><div class="card-head"><h2>Your upcoming appointments</h2></div><div class="card-body" id="homeMine"><div class="skel" style="height:60px"></div></div></div>' : '') +
-      '<div class="quick"><button class="btn btn-ghost btn-block" type="button" id="qFind">Find an appointment</button>' +
-      '<button class="btn btn-ghost btn-block" type="button" id="qMine">My appointments</button></div>';
+      '<div class="ch-find"><h2>Finding us</h2><div class="ch-two">' + entryPhoto() + mapEmbed(300) + '</div></div>';
+    // the next open time under each button, so a carrier knows before tapping
+    ['IN', 'OUT'].forEach((dir) => nextOpen(dir).then((x) => { const e = $('#nx' + dir); if (e && x) e.textContent = 'Next open: ' + fmtD(x.date) + ', ' + fmtT(x.t); }).catch(() => {}));
     $$('.dir-btn').forEach((b) => b.onclick = () => startBook(b.dataset.d));
     $('#qFind').onclick = () => go('find');
     $('#qMine').onclick = () => go('mine');
@@ -1409,6 +1410,7 @@
     const m = modal(a.conf_no + ' · ' + DIRNAME[a.direction],
       '<div style="font-family:var(--head);font-size:22px;font-weight:600">' + esc(fmtD(a.local_date, true)) + ' · ' + fmtT(a.local_time) + '</div>' +
       '<div style="margin:6px 0 10px"><span class="st st-' + a.status + '">' + STATUS[a.status] + '</span> <span class="hint">Booked by ' + esc(a.booked_by === 'carrier' ? 'carrier online' : a.booked_by) + (a.reschedule_count ? ' · moved ' + a.reschedule_count + '×' : '') + '</span></div>' +
+      (canUndo(a) ? '<button type="button" class="undo-bar" id="mUndo"><span><b>' + (a.status === 'AT_DOOR' ? (a.door ? 'At door ' + esc(a.door) : 'At a door') : 'Checked in') + '</b> Wrong load or wrong door?</span><i>Fix it</i></button>' : '') +
       photoSectionHtml(a, ed) +
       '<dl class="kv"><dt>PO / BOL</dt><dd><b>' + esc(a.ref_no) + '</b></dd><dt>Booked as</dt><dd>' + esc(a.carrier_name) + (a.scac ? ' (' + esc(a.scac) + ')' : '') + '</dd><dt>Trailer</dt><dd>' + esc(a.trailer_type) + '</dd>' +
       '<dt>Contact</dt><dd>' + esc(a.contact_name) + (a.phone ? ' · ' + telLink(a.phone) : '') + '</dd>' + (a.email ? '<dt>Email</dt><dd><a href="mailto:' + esc(a.email) + '">' + esc(a.email) + '</a></dd>' : '') +
@@ -1434,12 +1436,13 @@
       (['BOOKED', 'ARRIVED', 'NO_SHOW'].includes(a.status) ? '<button class="btn btn-red" data-s="AT_DOOR" type="button">At door</button>' : '') +
       (['ARRIVED', 'AT_DOOR'].includes(a.status) ? '<button class="btn btn-green" data-s="DONE" type="button">Done</button>' : '') +
       (ed && a.status === 'BOOKED' ? '<button class="btn btn-ghost" data-s="NO_SHOW" type="button">No-show</button>' : '') +
-      (ed && a.status !== 'BOOKED' && a.status !== 'CANCELLED' ? '<button class="btn btn-ghost" data-s="BOOKED" type="button">Back to booked</button>' : '') +
+      (ed && !['BOOKED', 'CANCELLED', 'ARRIVED', 'AT_DOOR'].includes(a.status) ? '<button class="btn btn-ghost" data-s="BOOKED" type="button">Back to booked</button>' : '') +
       (ed && a.status !== 'CANCELLED' && a.status !== 'DONE' ? '<button class="btn btn-ghost" data-s="CANCELLED" type="button" style="color:#9E0E26">✕ Cancel load</button>' : '')) + '</div>' +
       '<div style="margin-top:16px"><button class="btn btn-ghost btn-sm" type="button" id="mHist">Show history &amp; emails</button><div id="histBox" class="hist"></div></div>',
     '<button class="btn btn-ghost" type="button" id="mClose">Close</button>' + (a.direction === 'OUT' ? '<button class="btn btn-ghost" type="button" id="mStage">Print staging sheet</button>' : '') + '<button class="btn btn-ghost" type="button" id="mEdit">Edit details</button>' +
       (ed ? '<button class="btn btn-ghost" type="button" id="mMove">Reschedule</button>' : '') + '<button class="btn btn-black" type="button" id="mSave">Save</button>', true);
     $('#mClose', m.el).onclick = () => m.close();
+    const un = $('#mUndo', m.el); if (un) un.onclick = () => { m.close(); undoModal(a); };
     const stg = $('#mStage', m.el); if (stg) stg.onclick = () => printStagingSheets(a.local_date, [a]);
     $('#mDph').addEventListener('input', (e) => retype(e.target, fmtPhone));
     $('#mTrl').addEventListener('input', (e) => retype(e.target, upper));
@@ -1487,6 +1490,51 @@
     };
   }
   // correct what the carrier/broker typed: PO/SO, carrier, contact, trailer type. Quiet: no email to the carrier; logged in history.
+  // v4.0.0 — wrong load checked in: take it off the door, undo it, or hand the whole check-in to the right load (appt_admin_undo)
+  const canUndo = (a) => !isSched() && ['ARRIVED', 'AT_DOOR'].includes(a.status);
+  function undoModal(a) {
+    const near = ((S.team.data && S.team.data.appointments) || []).filter((x) => x.id !== a.id && ['BOOKED', 'NO_SHOW'].includes(x.status) && x.local_date <= ctNow().date && x.local_date >= addDays(ctNow().date, -2))
+      .sort((x, y) => (x.direction === a.direction ? 0 : 1) - (y.direction === a.direction ? 0 : 1) || y.local_date.localeCompare(x.local_date) || x.local_time.localeCompare(y.local_time));
+    const opt = (v, t, d, on) => '<label class="un-opt"><input type="radio" name="un" value="' + v + '"' + (on ? ' checked' : '') + '><span><b>' + t + '</b>' + d + '</span></label>';
+    const m = modal('Fix a check-in', '<div class="un-now"><b>' + esc(a.ref_no) + '</b> ' + esc(carrierOf(a)) + ' · ' + (a.status === 'AT_DOOR' ? 'at door ' + esc(a.door || '—') : 'checked in') + (a.trailer_no ? ' · trailer ' + esc(a.trailer_no) : '') + '</div>' +
+      (near.length ? opt('move', 'This truck is here for a different load', 'Moves the door, trucking company, trailer, seal, driver and arrival time to the right load.', true) +
+        '<div class="un-pick" id="unPick"><input class="input" id="unQ" type="search" autocomplete="off" placeholder="Find by PO, order # or carrier" aria-label="Find the right load"><div class="un-list" id="unList"></div></div>' : '') +
+      (a.status === 'AT_DOOR' ? opt('door', 'Right load, wrong door', 'Takes it off door ' + esc(a.door || '—') + '. It stays checked in, waiting for a door.', !near.length) : '') +
+      opt('booked', 'Undo the check-in', 'Puts the load back to Booked and clears the door, trucking company, seal, driver and times.', !near.length && a.status !== 'AT_DOOR') +
+      (a.trailer_no ? '<label class="un-trl" id="unTrl"><input type="checkbox" id="unClr" checked> <span>Trailer ' + esc(a.trailer_no) + ' goes with the truck</span></label>' : '') +
+      (a.photos ? '<div class="note warn" style="margin-top:12px"><b>' + a.photos + ' photo' + (a.photos === 1 ? ' was' : 's were') + ' taken under this PO.</b> Photos can\'t move because the PO is printed on them. Retake them on the right load, then delete these.</div>' : ''),
+      '<button class="btn btn-ghost" type="button" id="unX">Never mind</button><button class="btn btn-red" type="button" id="unGo">Fix it</button>');
+    let to = null;
+    const mode = () => ($('[name=un]:checked', m.el) || {}).value;
+    const list = () => {
+      const l = $('#unList', m.el); if (!l) return;
+      const q = $('#unQ', m.el).value.trim().toLowerCase(), rows = near.filter((x) => !q || (x.ref_no + ' ' + carrierOf(x) + ' ' + x.conf_no + ' ' + (x.trailer_no || '')).toLowerCase().includes(q));
+      l.innerHTML = rows.slice(0, 30).map((x) => '<button type="button" data-to="' + x.id + '" class="' + (x.id === to ? 'on' : '') + '"><b>' + fmtT(x.local_time) + '</b><span>' + esc(x.ref_no) + '<small>' + (x.direction === 'IN' ? '↓ ' : '↑ ') + esc(carrierOf(x)) + (x.local_date !== ctNow().date ? ' · ' + esc(fmtD(x.local_date)) : '') + '</small></span></button>').join('') || '<div class="hint">No open load matches.</div>';
+      $$('button', l).forEach((b) => b.onclick = () => { to = Number(b.dataset.to); list(); sync(); });
+    };
+    const sync = () => {
+      const k = mode(), g = $('#unGo', m.el), p = $('#unPick', m.el), t = $('#unTrl', m.el);
+      if (p) p.hidden = k !== 'move'; if (t) t.hidden = k === 'door';
+      g.disabled = k === 'move' && !to; g.textContent = k === 'move' ? 'Move check-in' : k === 'door' ? 'Take off door' : 'Undo check-in';
+    };
+    $$('[name=un]', m.el).forEach((r) => r.onchange = sync);
+    const q = $('#unQ', m.el); if (q) q.addEventListener('input', list);
+    list(); sync();
+    $('#unX', m.el).onclick = () => m.close();
+    $('#unGo', m.el).onclick = async () => {
+      const k = mode(), clr = $('#unClr', m.el);
+      busy(true, 'Saving…');
+      try {
+        const r = await trpc('appt_admin_undo', { p_id: a.id, p_mode: k, p_to: k === 'move' ? to : null, p_clear_trailer: clr ? clr.checked : true });
+        if (!r.ok) { toast(r.message, true); return; }
+        const x = k === 'move' && findAppt(to);
+        m.close(); toast(k === 'move' ? 'Check-in moved to ' + (x ? x.ref_no : 'the right load') + '.' : k === 'door' ? 'Off the door. Still checked in.' : 'Check-in undone. The load is back to Booked.');
+        if (window.lwhTrack) window.lwhTrack('undo_' + k);
+        await refreshCurrent(true);
+      } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }
+    };
+  }
+
   function editDetailsModal(a) {
     const f = (k, label, attrs) => '<div class="field"><label>' + label + '</label><input class="input" id="ed_' + k + '" value="' + esc(a[k] || '') + '" ' + (attrs || '') + '></div>';
     const m = modal('Edit details · ' + a.conf_no,
@@ -1924,6 +1972,10 @@
           '<div class="tv-door">' + (a.door ? esc(a.door) : '') + '</div><div class="tv-st"><span>' + esc(label) + '</span></div></div>';
       }).join('') : '<div class="tv-empty">No ' + (dir === 'IN' ? 'inbound' : 'outbound') + ' appointments today</div>';
     };
+    let ds = $('#tvDoors'); const host = $('#tvIn') && $('#tvIn').closest('.tv-cols, .tv-body, .tv-grid') || ($('#tvIn') && $('#tvIn').parentElement.parentElement);
+    if (!ds && host) { ds = document.createElement('div'); ds.id = 'tvDoors'; ds.className = 'tv-doors'; host.parentElement.insertBefore(ds, host); }
+    if (ds) { const sp = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean), dl = [...new Set(sp(R.settings.doors_in).concat(sp(R.settings.doors_out)))].sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
+      ds.innerHTML = dl.map((x) => { const a = live.find((y) => y.status === 'AT_DOOR' && String(y.door) === x); return '<div class="' + (a ? 'on' : '') + '"><b>' + esc(x) + '</b><span>' + (a ? (a.direction === 'IN' ? '↓ ' : '↑ ') + esc(carrierOf(a)) : 'Open') + '</span></div>'; }).join(''); }
     panel('IN', '#tvIn', '#tvInCnt'); panel('OUT', '#tvOut', '#tvOutCnt');
     $('#tvPage').textContent = maxPages > 1 ? 'Page ' + (TV.page % maxPages + 1) + ' of ' + maxPages : '';
     $('#tvUpd').textContent = 'Updated ' + new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(TV.updated);
@@ -2450,6 +2502,50 @@
   const reachHtml = (name, email, phone) => { const p = [name ? esc(name) : '', phone ? telLink(phone) : '', email ? mailLink(email) : ''].filter(Boolean); return p.length ? '<div class="s">' + p.join(' · ') + '</div>' : ''; };
 
   // v2.11.0 — Who's Booking: one line per person, how to reach them, and whether they are running into trouble
+  // v4.0.0 — Performance: what the dock did, from the same appointments the board uses (no extra data is stored)
+  const ST_POS = { AK:[1,1],ME:[1,11],VT:[2,10],NH:[2,11],WA:[3,1],ID:[3,2],MT:[3,3],ND:[3,4],MN:[3,5],IL:[3,6],WI:[3,7],MI:[3,8],NY:[3,9],RI:[3,10],MA:[3,11],OR:[4,1],NV:[4,2],WY:[4,3],SD:[4,4],IA:[4,5],IN:[4,6],OH:[4,7],PA:[4,8],NJ:[4,9],CT:[4,10],
+    CA:[5,1],UT:[5,2],CO:[5,3],NE:[5,4],MO:[5,5],KY:[5,6],WV:[5,7],VA:[5,8],MD:[5,9],DE:[5,10],AZ:[6,2],NM:[6,3],KS:[6,4],AR:[6,5],TN:[6,6],NC:[6,7],SC:[6,8],DC:[6,9],OK:[7,4],LA:[7,5],MS:[7,6],AL:[7,7],GA:[7,8],HI:[8,1],TX:[8,4],FL:[8,9] };
+  const median = (v) => { if (!v.length) return null; const x = v.slice().sort((p, q) => p - q), h = x.length >> 1; return x.length % 2 ? x[h] : (x[h - 1] + x[h]) / 2; };
+  async function vStats() {
+    const T = S.team, today = ctNow().date;
+    T.statDays = T.statDays || 30;
+    app().innerHTML = '<div class="pf-top"><h1>Dock performance</h1><div class="pf-seg">' + [[7, '7 days'], [30, '30 days'], [60, '60 days']].map(([n, l]) => '<button type="button" data-n="' + n + '" class="' + (T.statDays === n ? 'on' : '') + '">' + l + '</button>').join('') + '</div></div><div id="pf"><div class="skel" style="height:360px"></div></div>';
+    $$('.pf-seg button').forEach((b) => b.onclick = () => { T.statDays = Number(b.dataset.n); vStats(); });
+    const from = addDays(today, 1 - T.statDays);
+    let r; try { r = await trpc('appt_admin_board', { p_from: from, p_to: today }); } catch (e) { if (e.message !== 'signed_out') $('#pf').innerHTML = '<div class="note bad">' + esc(e.message) + '</div>'; return; }
+    if (!r.ok || S.view !== 'stats') { if (r && r.message) $('#pf').innerHTML = '<div class="note bad">' + esc(r.message) + '</div>'; return; }
+    setTeamSites(r.sites, r.site_id);
+    const all = r.appointments.filter((a) => a.status !== 'CANCELLED'), done = all.filter((a) => a.status === 'DONE');
+    const n = (dir) => done.filter((a) => a.direction === dir).length;
+    const mins = done.filter((a) => a.at_door_at && a.done_at).map((a) => (Date.parse(a.done_at) - Date.parse(a.at_door_at)) / 60000).filter((x) => x >= 1 && x <= 600);
+    const seen = all.filter((a) => a.arrived_at), ontime = seen.filter((a) => Date.parse(a.arrived_at) <= Date.parse(a.start_at) + 15 * 60000).length;
+    const med = median(mins), by = {}; let units = 0;
+    done.filter((a) => a.direction === 'OUT' && a.order && a.order.found).forEach((a) => { const s = String(a.order.state || '').toUpperCase(), x = by[s] = by[s] || { l: 0, u: 0 }; x.l++; x.u += Number(a.order.units) || 0; units += Number(a.order.units) || 0; });
+    const states = Object.keys(by).filter((s) => ST_POS[s]), top = Math.max(1, ...states.map((s) => by[s].l));
+    const lv = (v) => (v > top * .66 ? 4 : v > top * .4 ? 3 : v > top * .18 ? 2 : 1);
+    const map = Object.entries(ST_POS).map(([s, [y, x]]) => '<div class="st' + (by[s] ? ' s' + lv(by[s].l) : '') + '" style="grid-row:' + y + ';grid-column:' + x + '"' + (by[s] ? ' title="' + s + ': ' + nLoads(by[s].l) + ', ' + nUnits(by[s].u) + '"' : '') + '>' + s + (by[s] ? '<b>' + by[s].l + '</b>' : '') + '</div>').join('');
+    // trucks per working day
+    const days = {}; done.forEach((a) => { const x = days[a.local_date] = days[a.local_date] || { IN: 0, OUT: 0 }; x[a.direction]++; });
+    const dk = Object.keys(days).sort(), dm = Math.max(1, ...dk.map((k) => days[k].IN + days[k].OUT));
+    const hrs = {}; all.forEach((a) => { const h = Number(a.local_time.slice(0, 2)); hrs[h] = (hrs[h] || 0) + 1; });
+    const hk = Object.keys(hrs).map(Number).sort((x, y) => x - y), hm = Math.max(1, ...Object.values(hrs));
+    const dr = {}; done.forEach((a) => { if (a.door) dr[a.door] = (dr[a.door] || 0) + 1; });
+    const dd = Object.keys(dr).sort((x, y) => x.localeCompare(y, 'en', { numeric: true })), dx = Math.max(1, ...Object.values(dr));
+    const noDoor = done.filter((a) => !a.door).length;
+    const row = (l, v, mx, t) => '<div class="pf-row"><span>' + l + '</span><i><u style="width:' + (v / mx * 100).toFixed(1) + '%"></u></i><b>' + (t || v) + '</b></div>';
+    const h12 = (h) => (h % 12 || 12) + ' ' + (h < 12 ? 'AM' : 'PM');
+    $('#pf').innerHTML = '<section class="pf-hero"><div class="pf-say"><span class="pf-big">' + done.length + '</span><h2>trucks handled in ' + (T.statDays === 7 ? 'the last week' : 'the last ' + T.statDays + ' days') + '</h2><p>' + n('IN') + ' inbound, ' + n('OUT') + ' outbound' + (r.settings.site_short ? ' at ' + esc(r.settings.site_short) : '') + '</p></div>' +
+      '<div><div class="pf-map">' + map + '</div><p class="pf-cap">Outbound loads by state' + (units ? ': ' + units.toLocaleString() + ' units to ' + states.length + ' states' : '') + '. Counts loads on ArcBest\'s order list.</p></div></section>' +
+      '<section class="pf-nums"><div><b>' + (med == null ? '–' : Math.round(med) + '<small> min</small>') + '</b><span>typical time at the door</span></div>' +
+      '<div><b>' + (seen.length ? Math.round(ontime / seen.length * 100) + '<small>%</small>' : '–') + '</b><span>checked in within 15 minutes of their time</span></div>' +
+      '<div><b>' + (dk.length ? Math.round(done.length / dk.length) : '–') + '</b><span>trucks on a normal day</span></div>' +
+      '<div><b>' + all.filter((a) => a.status === 'NO_SHOW').length + '</b><span>no-shows</span></div></section>' +
+      '<div class="pf-grid"><section class="wide"><h2>Trucks each day</h2><p class="pf-key"><i class="i"></i>Inbound <i class="o"></i>Outbound</p><div class="pf-days">' + dk.map((k) => '<div title="' + esc(fmtD(k)) + ': ' + days[k].IN + ' in, ' + days[k].OUT + ' out"><em>' + (days[k].IN + days[k].OUT) + '</em><s style="height:' + (days[k].OUT / dm * 150).toFixed(0) + 'px"></s><u style="height:' + (days[k].IN / dm * 150).toFixed(0) + 'px"></u><span>' + (pd(k).getMonth() + 1) + '/' + pd(k).getDate() + '</span></div>').join('') + '</div></section>' +
+      '<section><h2>Busiest times</h2>' + hk.map((h) => row(h12(h), hrs[h], hm)).join('') + '</section>' +
+      '<section><h2>Loads by door</h2>' + dd.map((k) => row('Door ' + esc(k), dr[k], dx)).join('') + (noDoor ? '<p class="hint">' + nLoads(noDoor) + ' had no door recorded.</p>' : '') + '</section></div>' +
+      '<p class="pf-cap">Times come from when the team taps Check in, At door and Done, so late taps count as late trucks.</p>';
+  }
+
   async function vPeople() {
     const days = S.team.peopleDays || 30;
     app().innerHTML = '<div class="page-head"><div><h1>Who\'s booking</h1><p>Everyone who booked or tried to, and how to reach them. Tap a person to see their latest loads.</p></div>' +
@@ -2690,7 +2786,7 @@
     if (q.get('c') && q.get('k')) return openManage(q.get('c'), q.get('k'));
     if (q.get('c')) { const m = LS.get('mine', []).find((x) => x.c === q.get('c').toUpperCase()); if (m) return openManage(m.c, m.k); }
     const v = q.get('view');
-    if (teamMode()) return go(['board', 'calendar', 'shipments', 'search', 'people', 'blocks', 'settings', 'tv'].includes(v) ? v : 'board');
+    if (teamMode()) return go(['board', 'calendar', 'shipments', 'search', 'people', 'blocks', 'settings', 'stats', 'tv'].includes(v) ? v : 'board');
     if (v === 'tv') S.afterLogin = 'tv';
     if (v === 'board' || v === 'team' || v === 'tv') return go('login');
     go(['book', 'mine', 'find'].includes(v) ? v : 'home');

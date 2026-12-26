@@ -3,6 +3,13 @@
 Carrier dock appointment scheduling for **Logistics Warehouse** at 8501 State Hwy 45, Fort Smith, AR (ArcBest account).
 Static PWA on GitHub Pages · data in Supabase (LWH Companion project, `appt_*`) · email sent by Google Apps Script.
 
+
+## v4.0.0 (bold look, fix a check-in, Performance)
+- `assets/css/bold.css` loads last and holds the whole look. Text on white is black or near black, weight 500 or more (bright offices).
+- **Fix a check-in** (load window, checked-in and at-door loads): move the check-in to the right load, take it off the door, or undo it. **Run `supabase/undo_checkin.sql` before publishing.**
+- **Performance** tab: trucks, time at the door, on-time share, outbound map. Reads `appt_admin_board`; nothing new is stored.
+- Rollback: revert this commit. The two SQL functions can stay.
+
 ## How it fits together
 
 | Piece | Where | What it does |
