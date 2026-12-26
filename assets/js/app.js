@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '4.0.1';
+  const VERSION = '4.1.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -2506,6 +2506,37 @@
   const ST_POS = { AK:[1,1],ME:[1,11],VT:[2,10],NH:[2,11],WA:[3,1],ID:[3,2],MT:[3,3],ND:[3,4],MN:[3,5],IL:[3,6],WI:[3,7],MI:[3,8],NY:[3,9],RI:[3,10],MA:[3,11],OR:[4,1],NV:[4,2],WY:[4,3],SD:[4,4],IA:[4,5],IN:[4,6],OH:[4,7],PA:[4,8],NJ:[4,9],CT:[4,10],
     CA:[5,1],UT:[5,2],CO:[5,3],NE:[5,4],MO:[5,5],KY:[5,6],WV:[5,7],VA:[5,8],MD:[5,9],DE:[5,10],AZ:[6,2],NM:[6,3],KS:[6,4],AR:[6,5],TN:[6,6],NC:[6,7],SC:[6,8],DC:[6,9],OK:[7,4],LA:[7,5],MS:[7,6],AL:[7,7],GA:[7,8],HI:[8,1],TX:[8,4],FL:[8,9] };
   const median = (v) => { if (!v.length) return null; const x = v.slice().sort((p, q) => p - q), h = x.length >> 1; return x.length % 2 ? x[h] : (x[h - 1] + x[h]) / 2; };
+  // trucking companies: the name on the truck, or the booking's name unless it is just the broker. LLC, Inc and capitals don't split a company in two.
+  const BROKER = /^(arc ?best|arrive)/i;
+  const BROKER_ONLY = /^(arc ?best|arriver?( logistics)?( ?\(arvy\))?)$/i;   // typed as the truck's name, usually from Same as booking
+  const haulerOf = (a) => { const t = String(a.actual_carrier || '').trim(), b = String(a.carrier_name || '').trim(); return t && !BROKER_ONLY.test(t) ? t : BROKER.test(b) ? '' : b; };
+  const haulKey = (n) => n.toUpperCase().replace(/&/g, ' AND ').replace(/[^A-Z0-9 ]/g, ' ').replace(/\b(LLC|INC|CORP|CO|LTD)\b/g, ' ').replace(/TRANSPORTATION/g, 'TRANSPORT').replace(/\s+/g, ' ').trim();
+  function haulers(done) {
+    const by = new Map();
+    done.forEach((a) => {
+      const n = haulerOf(a), k = haulKey(n); if (!k) return;
+      const x = by.get(k) || { k, n, IN: 0, OUT: 0, l: [] };
+      if (n !== n.toUpperCase() && x.n === x.n.toUpperCase()) x.n = n;   // prefer the version that isn't all capitals
+      x[a.direction]++; x.l.push(a); by.set(k, x);
+    });
+    return [...by.values()].sort((x, y) => y.l.length - x.l.length || x.n.localeCompare(y.n));
+  }
+  function haulersHtml(H, done) {
+    const named = H.reduce((t, x) => t + x.l.length, 0); if (!named) return '';
+    const once = H.filter((x) => x.l.length === 1).length, reg = H.filter((x) => x.l.length >= 3).slice(0, 10), mx = Math.max(1, ...H.map((x) => x.l.length));
+    const side = (dir) => { const h = H.filter((x) => x[dir]); return h.length ? '<div><b>' + h.length + '</b><span>companies ' + (dir === 'IN' ? 'brought ' : 'picked up ') + nLoads(h.reduce((t, x) => t + x[dir], 0)) + '<br>' + h.filter((x) => x[dir] === 1).length + ' came only once</span></div>' : ''; };
+    const min = (x) => { const v = x.l.filter((a) => a.at_door_at && a.done_at).map((a) => (Date.parse(a.done_at) - Date.parse(a.at_door_at)) / 60000).filter((t) => t >= 1 && t <= 600); return v.length >= 3 ? Math.round(median(v)) + ' min' : '–'; };
+    return '<section class="wide hl"><h2>Who\'s hauling</h2><p class="hl-lead">' + H.length + ' trucking companies in all. ' + Math.round(once / H.length * 100) + '% of them came just once.</p>' +
+      '<div class="hl-two">' + side('OUT') + side('IN') + '</div>' +
+      '<p class="pf-key"><i class="o"></i>Outbound <i class="i"></i>Inbound <i class="b"></i>Both <span class="hl-tip">Each square is one company. Bigger means more loads. Select one to see them.</span></p>' +
+      '<div class="hl-map">' + H.map((x, i) => '<button type="button" data-h="' + i + '" class="' + (x.IN && x.OUT ? 'b' : x.IN ? 'i' : 'o') + '" style="--s:' + (x.l.length === 1 ? 1 : x.l.length < 4 ? 2 : x.l.length < 9 ? 3 : 4) + '" title="' + esc(x.n) + ': ' + nLoads(x.l.length) + '" aria-label="' + esc(x.n) + ', ' + nLoads(x.l.length) + '">' + (x.l.length > 1 ? '<b>' + x.l.length + '</b>' : '') + (x.l.length > 3 ? '<span>' + esc(x.n) + '</span>' : '') + '</button>').join('') + '</div><div id="hlBox" aria-live="polite"></div>' +
+      (reg.length ? '<h3>The regulars</h3><div class="hl-reg"><div class="hl-r hd"><span>Trucking company</span><i></i><b>Loads</b><b>At door</b></div>' + reg.map((x) => '<button type="button" class="hl-r" data-h="' + H.indexOf(x) + '"><span>' + esc(x.n) + '</span><i><u style="width:' + (x.OUT / mx * 100).toFixed(1) + '%"></u><s style="width:' + (x.IN / mx * 100).toFixed(1) + '%"></s></i><b>' + x.l.length + '</b><b>' + min(x) + '</b></button>').join('') + '</div>' : '') +
+      '<p class="hint">Based on the ' + named + ' of ' + nLoads(done.length) + ' with a trucking company recorded. ArcBest and Arrive bookings count only when the name on the truck was entered. Different spellings count as different companies.</p></section>';
+  }
+  function haulerBox(x) {
+    const l = x.l.slice().sort((p, q) => q.start_at.localeCompare(p.start_at));
+    $('#hlBox').innerHTML = '<div class="hl-box"><b>' + esc(x.n) + '</b><span>' + nLoads(l.length) + '</span><ul>' + l.slice(0, 30).map((a) => '<li>' + esc(fmtD(a.local_date)) + ' · ' + (a.direction === 'IN' ? '↓ In' : '↑ Out') + ' · ' + esc(a.ref_no) + (a.order && a.order.found ? ' · ' + esc([a.order.city, a.order.state].filter(Boolean).join(', ')) : '') + (a.door ? ' · Door ' + esc(a.door) : '') + '</li>').join('') + '</ul></div>';
+  }
   async function vStats() {
     const T = S.team, today = ctNow().date;
     T.statDays = T.statDays || 30;
@@ -2531,7 +2562,7 @@
     const hk = Object.keys(hrs).map(Number).sort((x, y) => x - y), hm = Math.max(1, ...Object.values(hrs));
     const dr = {}; done.forEach((a) => { if (a.door) dr[a.door] = (dr[a.door] || 0) + 1; });
     const dd = Object.keys(dr).sort((x, y) => x.localeCompare(y, 'en', { numeric: true })), dx = Math.max(1, ...Object.values(dr));
-    const noDoor = done.filter((a) => !a.door).length;
+    const noDoor = done.filter((a) => !a.door).length, H = haulers(done);
     const row = (l, v, mx, t) => '<div class="pf-row"><span>' + l + '</span><i><u style="width:' + (v / mx * 100).toFixed(1) + '%"></u></i><b>' + (t || v) + '</b></div>';
     const h12 = (h) => (h % 12 || 12) + ' ' + (h < 12 ? 'AM' : 'PM');
     $('#pf').innerHTML = '<section class="pf-hero"><div class="pf-say"><span class="pf-big">' + done.length + '</span><h2>trucks handled in ' + (T.statDays === 7 ? 'the last week' : 'the last ' + T.statDays + ' days') + '</h2><p>' + n('IN') + ' inbound, ' + n('OUT') + ' outbound' + (r.settings.site_short ? ' at ' + esc(r.settings.site_short) : '') + '</p></div>' +
@@ -2542,8 +2573,9 @@
       '<div><b>' + all.filter((a) => a.status === 'NO_SHOW').length + '</b><span>no-shows</span></div></section>' +
       '<div class="pf-grid"><section class="wide"><h2>Trucks each day</h2><p class="pf-key"><i class="i"></i>Inbound <i class="o"></i>Outbound</p><div class="pf-days">' + dk.map((k) => '<div title="' + esc(fmtD(k)) + ': ' + days[k].IN + ' in, ' + days[k].OUT + ' out"><em>' + (days[k].IN + days[k].OUT) + '</em><s style="height:' + (days[k].OUT / dm * 150).toFixed(0) + 'px"></s><u style="height:' + (days[k].IN / dm * 150).toFixed(0) + 'px"></u><span>' + (pd(k).getMonth() + 1) + '/' + pd(k).getDate() + '</span></div>').join('') + '</div></section>' +
       '<section><h2>Busiest times</h2>' + hk.map((h) => row(h12(h), hrs[h], hm)).join('') + '</section>' +
-      '<section><h2>Loads by door</h2>' + dd.map((k) => row('Door ' + esc(k), dr[k], dx)).join('') + (noDoor ? '<p class="hint">' + nLoads(noDoor) + ' had no door recorded.</p>' : '') + '</section></div>' +
+      '<section><h2>Loads by door</h2>' + dd.map((k) => row('Door ' + esc(k), dr[k], dx)).join('') + (noDoor ? '<p class="hint">' + nLoads(noDoor) + ' had no door recorded.</p>' : '') + '</section>' + haulersHtml(H, done) + '</div>' +
       '<p class="pf-cap">Times come from when the team taps Check in, At door and Done, so late taps count as late trucks.</p>';
+    $$('#pf [data-h]').forEach((b) => b.onclick = () => { $$('.hl-map .on').forEach((x) => x.classList.remove('on')); const q = $('.hl-map [data-h="' + b.dataset.h + '"]'); if (q) q.classList.add('on'); haulerBox(H[Number(b.dataset.h)]); if (b.classList.contains('hl-r')) $('#hlBox').scrollIntoView({ block: 'center', behavior: 'smooth' }); });
   }
 
   async function vPeople() {

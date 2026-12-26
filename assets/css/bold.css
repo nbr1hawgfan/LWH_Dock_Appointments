@@ -120,3 +120,19 @@ body .brandbar, body.team .brandbar { border-bottom: 0 !important; }
 .board-ctrl h1, .cal-head h1, main h1 { font-family: var(--big); font-weight: 900; }
 @media (max-width: 720px) { body.team .brandbar { border-bottom: 4px solid var(--brand) !important; } }
 .utility .wx-mini b, .utility .wx-mini span { color: #fff !important; }
+
+/* performance: trucking companies */
+.hl-lead { font-size: 18px; margin: -4px 0 16px; }
+.hl-two { display: flex; flex-wrap: wrap; gap: 16px 64px; margin-bottom: 20px; } .hl-two div { display: flex; align-items: center; gap: 16px; } .hl-two b { font-family: var(--big); font-weight: 900; font-style: italic; font-size: 74px; line-height: .9; letter-spacing: -.05em; padding-right: .06em; } .hl-two span { font-size: 16px; font-weight: 600; line-height: 1.35; }
+.pf-key .b { background: #2F7BE0; } .hl-tip { margin-left: 14px; font-weight: 500; }
+.hl-map { display: grid; grid-template-columns: repeat(auto-fill, 34px); grid-auto-rows: 34px; grid-auto-flow: dense; gap: 4px; }
+.hl-map button { grid-column: span var(--s); grid-row: span var(--s); border: 0; border-radius: 4px; padding: 3px; color: #fff; font: inherit; font-size: 13px; font-weight: 700; line-height: 1.15; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; }
+.hl-map b { font-family: var(--big); font-weight: 900; font-size: calc(10px + var(--s) * 8px); line-height: 1; } .hl-map span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: 4px; }
+.hl-map .o { background: var(--brand); } .hl-map .i { background: #000; } .hl-map .b { background: #2F7BE0; }
+.hl-map button:hover, .hl-map .on { outline: 3px solid #000; outline-offset: 2px; position: relative; z-index: 1; }
+.hl-box { margin-top: 14px; padding: 14px 18px; background: #EDF0F2; border-radius: 8px; } .hl-box > b { font-family: var(--big); font-weight: 900; font-size: 22px; margin-right: 12px; } .hl-box ul { list-style: none; margin-top: 8px; columns: 2 340px; font-size: 15.5px; } .hl-box li { padding: 3px 0; break-inside: avoid; }
+.hl h3 { font-family: var(--big); font-weight: 900; font-size: 21px; margin: 26px 0 6px; }
+.hl-r { display: grid; grid-template-columns: minmax(120px, 260px) minmax(0, 1fr) 60px 76px; gap: 16px; align-items: center; width: 100%; padding: 8px 0; border: 0; border-top: 1px solid #C9CED2; background: none; color: #000; font: inherit; font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; } .hl-r.hd { border: 0; font-size: 14.5px; cursor: default; } button.hl-r:hover { background: #EDF0F2; }
+.hl-r i { display: flex; height: 20px; } .hl-r u { background: var(--brand); } .hl-r s { background: #000; } .hl-r b { text-align: right; } .hl .hint { margin-top: 16px; color: #000; }
+@media (max-width: 720px) { .hl-r { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 44px 58px; gap: 8px; font-size: 14.5px; } .hl-two b { font-size: 56px; } .hl-tip { display: block; margin: 6px 0 0; } }
+.hl .pf-key .o { margin-left: 0; } .hl .pf-key .i { margin-left: 14px; }
