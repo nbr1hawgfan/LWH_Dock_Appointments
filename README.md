@@ -50,6 +50,9 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase. Af
 - Drive month folders older than `DRIVE_KEEP_MONTHS` (36) go to Drive trash. Set it to 0 to keep them forever.
 - One-time setup: paste the updated `gas/Code.gs` into the CALENDAR project and run **`setupArchive()`** (it asks for Drive permission the first time).
 
+## Camera that stays open (v4.3.0)
+**Open camera** on a load keeps the camera up: pick what the photo shows, tap the shutter as many times as needed, change the type, keep going, then Done. Each shot goes through the same queue as before (stamped, stored on the phone, uploaded in the background). Delete last removes a wrong shot, even one already uploaded. Light, .5x and 2x show only on phones that offer them to web apps. The one-at-a-time buttons stay as a backup and use the phone's own camera app. Code: `openCamera()` in app.js.
+
 ## Photo shot list and saved-on-the-phone photos (v4.2.0)
 - **Buttons:** Seal · Truck name · Trailer # · Product · Trailer loaded · Doors and plate · Damage. **Seal, Truck name, Product and Trailer loaded** are asked for
   before Done; the message names what is missing and can be passed. Trailer # says "if shown", Doors and plate "if you can". Change the lists at `SHOTS`, `PHOTO_NEED` and `PHOTO_HINT` in `app.js`.

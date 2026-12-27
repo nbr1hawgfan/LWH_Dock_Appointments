@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '4.2.0';
+  const VERSION = '4.3.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -230,7 +230,7 @@
     if (bs) {
       const ts = teamSites();
       if (teamMode() && ts.length > 1) {
-        bs.innerHTML = '<select class="site-sel" id="siteSel" aria-label="Location">' + ts.map((x) => '<option value="' + x.id + '"' + (x.id === teamSite() ? ' selected' : '') + '>' + esc(x.short || x.name) + (x.active ? '' : ' (off)') + '</option>').join('') + '</select>';
+        bs.innerHTML = '<select class="site-sel" id="siteSel" aria-label="Location">' + ts.map((x) => '<option value="' + x.id + '"' + (x.id === teamSite() ? ' selected' : '') + '>' + esc(x.short || x.name) + (x.active || innerWidth <= 720 ? '' : ' (off)') + '</option>').join('') + '</select>';
         $('#siteSel').onchange = (e) => setTeamSite(e.target.value);
       } else bs.innerHTML = !teamMode() && multiSite() && S.cfg ? ' · ' + esc(siteName(S.cfg.site_id)) : '';
     }
@@ -2059,8 +2059,10 @@
       catch (e) { x.rec = Object.assign(rec, { file }); }   // private mode or a full phone: keep it in memory and say so before leaving
     })();
     pqPaint(); pqRun();
+    return x;
   }
-  async function pqDrop(x) {
+  async function pqDrop(x, sent) {
+    if (!sent) x.kill = true;   // it may be uploading right now: pqRun takes it back off the server
     PQ.list = PQ.list.filter((y) => y !== x); URL.revokeObjectURL(x.preview);
     try { await x.ready; await pdb('readwrite', (s) => s.delete(x.id)); } catch (e) { /* the server keeps a photo once even if it is sent again */ }
   }
@@ -2080,16 +2082,20 @@
           if (!r.data) {
             let sm;
             try { sm = await shrinkPhoto(r.file || new Blob([r.buf], { type: r.type }), x.stamp); } catch (e) { throw new Error('This photo can\'t be read. Take it again.'); }
+            if (x.kill) continue;
             r = Object.assign(pqMeta(x), sm);
             if (x.rec) x.rec = r; else await pdb('readwrite', (s) => s.put(r)).catch(() => {});
+            if (x.kill) { await pdb('readwrite', (s) => s.delete(x.id)).catch(() => {}); continue; }
           }
           const res = await photoApi({ action: 'upload', appt_id: x.appt_id, kind: x.kind, note: x.note, data: r.data, thumb: r.thumb, w: r.w, h: r.h, client_id: x.id, taken_at: x.at });
           if (!res.ok) throw new Error(res.message);
-          await pqDrop(x); saved++;
+          if (x.kill) { await photoApi({ action: 'delete', id: res.photo.id }).catch(() => {}); continue; }
+          x.photo = res.photo; await pqDrop(x, true); saved++;
           if (PQ.view) PQ.view(x, res.photo);
           pqPaint();
         } catch (e) {
           if (e.message === 'signed_out') break;
+          if (x.kill) continue;
           x.tries++; x.err = e.message || 'Not saved yet'; x.next = Date.now() + Math.min(300000, 4000 * Math.pow(2, x.tries));
           pqPaint();
           if (e.lost) { PQ.list.forEach((y) => { y.next = Math.max(y.next, x.next); }); break; }   // no signal: don't try the rest one by one
@@ -2099,9 +2105,13 @@
       PQ.busy = false;
       const nx = PQ.list.reduce((m, y) => Math.min(m, y.next), Infinity);
       if (nx < Infinity && S.team.token) PQ.timer = setTimeout(pqRun, Math.max(500, nx - Date.now()));
-      if (saved) { toast(saved + ' photo' + (saved === 1 ? '' : 's') + ' saved.'); if (['board', 'calendar', 'shipments'].includes(S.view)) refreshCurrent(true); }
+      PQ.saved = (PQ.saved || 0) + saved; pqTell();
       pqPaint();
     }
+  }
+  function pqTell() {   // held back while the camera is open
+    const n = PQ.saved; if (!n || PQ.cam) return; PQ.saved = 0;
+    toast(n + ' photo' + (n === 1 ? '' : 's') + ' saved.'); if (['board', 'calendar', 'shipments'].includes(S.view)) refreshCurrent(true);
   }
   const pqNow = () => { PQ.list.forEach((x) => { x.next = 0; }); return pqRun(); };
   let pqShown = '';
@@ -2138,10 +2148,92 @@
     } catch (e) { /* nothing saved, or storage is blocked */ }
   }
 
+  /* v4.3.0 — camera that stays open. Every shot is a normal queued photo (same stamp, same upload); this only replaces the
+     phone's "take it, Use Photo, back to the app" steps. If the browser can't open it, the single-shot buttons still work. */
+  function openCamera(o) {   // o: { title, kinds() -> types already on the load, add(file, kind) -> queue item, undo(item), closed() }
+    let kind = photoMissing(o.kinds())[0] || 'load', stream = null, lenses = [], lens = null, torch = false, dead = false, turn = 0, snapping = false;
+    const shots = [], el = document.createElement('div');
+    el.className = 'cam'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Camera');
+    el.innerHTML = '<div class="cam-top"><span class="cam-t">' + esc(o.title) + '</span><button type="button" data-c="torch" hidden>Light</button><button type="button" data-c="done">Done</button></div>' +
+      '<div class="cam-view"><video playsinline muted autoplay></video><div class="cam-msg" role="status">Opening the camera…</div><div class="cam-lens"></div></div>' +
+      '<div class="cam-low"><div class="cam-kinds" role="group" aria-label="What this photo shows"></div><div class="cam-bar"><button type="button" class="cam-last" data-c="undo" hidden></button><button type="button" class="cam-shut" data-c="shoot" disabled aria-label="Take photo"></button><div class="cam-n" aria-live="polite"></div></div></div>';
+    document.body.appendChild(el); document.body.classList.add('cam-on'); PQ.cam = true;
+    const q = (s) => el.querySelector(s), v = q('video'), msg = (t) => { q('.cam-msg').textContent = t || ''; q('.cam-msg').hidden = !t; };
+    const chips = (follow) => {
+      const have = o.kinds(), miss = photoMissing(have), box = q('.cam-kinds'), x = box.scrollLeft;
+      box.innerHTML = SHOTS.concat('paperwork', 'other').map((k) => { const n = have.filter((y) => y === k).length; return '<button type="button" data-k="' + k + '" aria-pressed="' + (k === kind) + '">' + esc(PHOTO_NAMES[k]) + '<small>' + (n ? '✓ ' + n : miss.includes(k) ? 'needed' : '&nbsp;') + '</small></button>'; }).join('');
+      box.scrollLeft = x;
+      if (follow) { const b = box.querySelector('[aria-pressed=true]'); box.scrollTo({ left: b.offsetLeft - (box.clientWidth - b.offsetWidth) / 2, behavior: follow === 1 ? 'auto' : 'smooth' }); }
+      const l = shots[shots.length - 1], u = q('.cam-last'); u.hidden = !l;
+      if (l) u.innerHTML = '<img src="' + l.img + '" alt=""><span>Delete last</span>';
+      q('.cam-n').textContent = shots.length ? shots.length + ' taken' : '';
+    };
+    const stop = () => { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; v.srcObject = null; q('.cam-shut').disabled = true; };
+    const track = () => stream && stream.getVideoTracks()[0];
+    const caps = () => { const t = track(); return (t && t.getCapabilities && t.getCapabilities()) || {}; };
+    const drawLens = () => { q('.cam-lens').innerHTML = lenses.length < 2 ? '' : lenses.map((l, i) => '<button type="button" data-l="' + i + '" aria-pressed="' + (l === lens) + '">' + l.t + '</button>').join(''); };
+    async function start(dev) {
+      const my = ++turn; stop(); msg('Opening the camera…'); torch = false;
+      const size = { width: { ideal: 2560 }, height: { ideal: 1920 } };
+      let s;
+      try { s = await navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign(dev ? { deviceId: { exact: dev } } : { facingMode: { ideal: 'environment' } }, size) }); }
+      catch (e) {
+        if (dead || my !== turn) return;
+        if (dev) { lens = lenses.find((l) => l.t === '1x') || null; return start(); }
+        msg(e.name === 'NotAllowedError' ? 'This phone is blocking the camera for this app. Allow Camera for it in the phone\'s settings, or tap Done and use the photo buttons on the load.' : 'The camera didn\'t open. Another app may be using it. Tap Done and use the photo buttons on the load.');
+        return;
+      }
+      if (dead || my !== turn) { s.getTracks().forEach((t) => t.stop()); return; }
+      stream = s; v.srcObject = s; track().addEventListener('ended', () => { if (stream === s && !document.hidden) start(lens && lens.dev); });
+      try { await v.play(); } catch (e) { /* autoplay attribute covers it */ }
+      if (dead || stream !== s) return;
+      const c = caps(), z = c.zoom;
+      q('[data-c=torch]').hidden = !c.torch; q('[data-c=torch]').setAttribute('aria-pressed', 'false');
+      if (!lenses.length) {   // 0.5x and 2x only where the phone offers them
+        lenses = [{ t: '1x', zoom: z ? 1 : null }];
+        if (z && z.min <= 0.6) lenses.unshift({ t: '.5x', zoom: Math.max(0.5, z.min) });
+        else try { const w = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === 'videoinput' && /back ultra ?wide/i.test(d.label)); if (w) lenses.unshift({ t: '.5x', dev: w.deviceId }); } catch (e) { /* one lens */ }
+        if (z && z.max >= 2) lenses.push({ t: '2x', zoom: 2 });
+        lens = lenses.find((l) => l.t === '1x');
+      }
+      if (dead || stream !== s) return;
+      drawLens(); msg(''); q('.cam-shut').disabled = false;
+    }
+    async function pickLens(l) {
+      if (l === lens || !stream) return; const was = lens; lens = l; drawLens();
+      if ((l.dev || null) !== (was.dev || null)) await start(l.dev);
+      if (l.zoom && track()) try { await track().applyConstraints({ advanced: [{ zoom: l.zoom }] }); } catch (e) { /* stays as is */ }
+    }
+    async function shoot() {
+      if (snapping || !stream || !v.videoWidth) return; snapping = true;
+      try {
+        const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+        el.classList.remove('snap'); void el.offsetWidth; el.classList.add('snap'); if (navigator.vibrate) navigator.vibrate(30);
+        const k = kind, t = document.createElement('canvas'), r = 160 / Math.max(c.width, c.height); t.width = c.width * r; t.height = c.height * r; t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
+        const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.92)); c.width = c.height = 0;
+        if (!blob) throw new Error('empty');
+        const item = o.add(new File([blob], k + '.jpg', { type: 'image/jpeg' }), k);
+        shots.push({ item, img: t.toDataURL('image/jpeg', 0.7) }); chips();
+      } catch (e) { msg('That photo didn\'t take. Try again.'); setTimeout(() => { if (stream) msg(''); }, 2500); } finally { snapping = false; }
+    }
+    const vis = () => { if (document.hidden) { turn++; stop(); } else start(lens && lens.dev); };
+    const key = (e) => { if (e.key === 'Escape') close(); };
+    function close() { if (dead) return; dead = true; stop(); document.removeEventListener('visibilitychange', vis); document.removeEventListener('keydown', key); el.remove(); document.body.classList.remove('cam-on'); PQ.cam = false; o.closed(); pqTell(); }
+    el.onclick = async (e) => {
+      const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+      if (d.k) { kind = d.k; chips(2); } else if (d.l) pickLens(lenses[+d.l]); else if (d.c === 'shoot') shoot(); else if (d.c === 'done') close();
+      else if (d.c === 'torch') { torch = !torch; try { await track().applyConstraints({ advanced: [{ torch }] }); b.setAttribute('aria-pressed', String(torch)); } catch (x) { b.hidden = true; } }
+      else if (d.c === 'undo' && shots.length && confirm('Delete the last photo?')) { const s = shots.pop(); b.disabled = true; try { await o.undo(s.item); } catch (x) { shots.push(s); if (x.message !== 'signed_out') toast(x.message, true); } b.disabled = false; if (!dead) chips(); }
+    };
+    document.addEventListener('visibilitychange', vis); document.addEventListener('keydown', key);
+    chips(1); q('[data-c=done]').focus(); start();
+    return { paint: () => { if (!dead) chips(); }, close };
+  }
+
   function photoSectionHtml(a, ed) {
     const cam = (k) => '<input type="file" accept="image/*" capture="environment" data-k="' + k + '" hidden>';
     return '<div class="ph-sec ph-top"><div class="ph-head"><div class="lbl-sm" style="margin:0">Trailer photos</div><span id="phNeed" class="ph-need"></span></div>' +
-      (ed ? '<div class="ph-shoot">' + SHOTS.map((k) => '<label class="ph-shot' + (k === 'damage' ? ' dmg' : '') + '" data-k="' + k + '">' + cam(k) + '<span class="ic">📷</span><span class="nm">' + esc(PHOTO_NAMES[k]) + '</span><span class="ck" data-ck="' + k + '"></span></label>').join('') + '</div>' +
+      (ed ? (navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? '<button type="button" class="btn btn-red ph-cam" id="phCam">Open camera</button><div class="ph-or">Or take one at a time</div>' : '') + '<div class="ph-shoot">' + SHOTS.map((k) => '<label class="ph-shot' + (k === 'damage' ? ' dmg' : '') + '" data-k="' + k + '">' + cam(k) + '<span class="ic">📷</span><span class="nm">' + esc(PHOTO_NAMES[k]) + '</span><span class="ck" data-ck="' + k + '"></span></label>').join('') + '</div>' +
         '<div class="ph-q" id="phQ" hidden></div>' +
         '<div class="ph-row"><div class="field" style="margin:0;flex:1"><label for="phNote">Note (next photo)</label><input class="input" id="phNote" placeholder="e.g. crushed corner, pallet 3" maxlength="200"></div></div>' +
         '<details class="ph-more"><summary>More photo types · add from library · print</summary><div class="ph-btns">' +
@@ -2153,10 +2245,11 @@
       '<div class="ph-grid" id="phGrid"><div class="hint">Loading photos…</div></div></div>';
   }
   function wirePhotos(a, m, ed) {
-    const st = { photos: [], loaded: false };
+    const st = { photos: [], loaded: false }; let cam = null;
     const mine = () => PQ.list.filter((x) => x.appt_id === a.id);
     const kinds = () => st.photos.concat(mine()).map((p) => p.kind);
     const draw = () => {
+      if (cam) cam.paint();
       const saved = st.photos, q = mine(), n = saved.length, dmg = kinds().includes('damage'), all = kinds();
       if (st.loaded) { a.photos = n; a.damage = saved.some((p) => p.kind === 'damage'); }
       const need = $('#phNeed', m.el), miss = photoMissing(all), got = PHOTO_NEED.length - miss.length;
@@ -2185,7 +2278,7 @@
       $$('[data-drop]', m.el).forEach((b) => b.onclick = async () => { if (!confirm('Delete this photo? It has not been uploaded, so this can\'t be undone.')) return; const x = PQ.list.find((y) => y.id === b.dataset.drop); if (x) await pqDrop(x); pqPaint(); });
     };
     const view = PQ.view = (x, photo) => {   // called whenever the queue changes; with a photo when one of ours was saved
-      if (!m.el.isConnected) { if (PQ.view === view) PQ.view = null; return; }
+      if (!m.el.isConnected) { if (cam) cam.close(); if (PQ.view === view) PQ.view = null; return; }
       if (photo && x.appt_id === a.id && !st.photos.some((p) => p.id === photo.id)) st.photos.push(photo);
       draw();
     };
@@ -2199,7 +2292,18 @@
       const noteEl = $('#phNote', m.el), note = noteEl.value.trim();
       noteEl.value = '';
       const live = Object.assign({}, a, { trailer_no: ($('#mTrl') || {}).value || a.trailer_no, seal_no: ($('#mSeal') || {}).value || a.seal_no, actual_carrier: ($('#mAct') || {}).value || a.actual_carrier });
-      files.forEach((f) => pqAdd(live, f, kind, note));
+      return files.map((f) => pqAdd(live, f, kind, note))[0];
+    };
+    const cb = $('#phCam', m.el);
+    if (cb) cb.onclick = () => {
+      if (cam) return; if (window.lwhTrack) window.lwhTrack('camera');
+      cam = openCamera({ title: carrierOf(a) + ' · ' + a.ref_no, kinds, add: (f, k) => add([f], k),
+        undo: async (x) => {
+          if (!x.photo) { await pqDrop(x); pqPaint(); return; }
+          const r = await photoApi({ action: 'delete', id: x.photo.id }); if (!r.ok) throw new Error(r.message);
+          st.photos = st.photos.filter((p) => p.id !== x.photo.id); draw();
+        },
+        closed: () => { cam = null; draw(); cb.focus({ preventScroll: true }); } });
     };
     if (ed) {
       $$('.ph-top input[data-k]', m.el).forEach((inp) => inp.onchange = (e) => { add(e.target.files, inp.dataset.k); e.target.value = ''; });
