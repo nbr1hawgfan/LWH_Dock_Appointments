@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>LWH Dock</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0B0D0F">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="LWH Dock">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <link rel="stylesheet" href="../assets/css/units.css?v=4.4.0">
+  <link rel="stylesheet" href="../assets/css/photos.css?v=4.4.0">
+  <link rel="stylesheet" href="dock.css?v=4.4.0">
+</head>
+<body>
+  <main id="app"></main>
+  <section id="load" class="load" hidden aria-label="Load"></section>
+  <div id="phWait" class="wait" hidden></div>
+  <div id="modalHost"></div>
+  <div class="toasts" id="toasts" role="status"></div>
+  <script>
+  (function () {
+    var APP = 'Dock App';
+    var URL_ = 'https://tjivcqxnkftujceumdtx.supabase.co/rest/v1/rpc/log_app_usage';
+    var KEY = 'sb_publishable_PYlWSW6-Gi-QZl91IXUq0Q_W5mO3sDT';
+    function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+    var dev = get('lwhUsageDev');
+    if (!dev) { dev = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2)); set('lwhUsageDev', dev); }
+    var standalone = !!((window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone);
+    function who() { try { return typeof window.lwhUsageUser === 'function' ? (window.lwhUsageUser() || null) : null; } catch (e) { return null; } }
+    function queue() { try { return JSON.parse(get('lwhUsageQ') || '[]'); } catch (e) { return []; } }
+    function send(row) {
+      return fetch(URL_, { method: 'POST', keepalive: true, headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(row) })
+        .then(function (r) { if (!r.ok) throw 0; });
+    }
+    function flush() {
+      var q = queue(); if (!q.length || !navigator.onLine) return;
+      set('lwhUsageQ', '[]');
+      q.forEach(function (row) { send(row).catch(function () { var r = queue(); r.push(row); set('lwhUsageQ', JSON.stringify(r.slice(-50))); }); });
+    }
+    function track(event) {
+      var row = { p_app: APP, p_event: event || 'open', p_device: dev, p_path: location.pathname, p_standalone: standalone, p_at: new Date().toISOString(), p_user: who() };
+      send(row).then(flush).catch(function () { var q = queue(); q.push(row); set('lwhUsageQ', JSON.stringify(q.slice(-50))); });
+    }
+    window.lwhTrack = track;   // app.js calls lwhTrack('booked_inbound') etc.
+    window.addEventListener('load', function () { track('open'); });
+    window.addEventListener('online', flush);
+  })();
+  </script>
+  <script src="../assets/js/units.js?v=4.4.0"></script>
+  <script src="../assets/js/photos.js?v=4.4.0"></script>
+  <script src="dock.js?v=4.4.0"></script>
+</body>
+</html>

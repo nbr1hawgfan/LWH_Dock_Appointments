@@ -1,0 +1,15 @@
+{
+  "id": "/dock/",
+  "name": "LWH Dock",
+  "short_name": "LWH Dock",
+  "description": "Check trucks in, set doors and take load photos.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0B0D0F",
+  "theme_color": "#0B0D0F",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

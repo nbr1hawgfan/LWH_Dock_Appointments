@@ -1,16 +1,17 @@
 /* LWH Dock Appointments service worker: app-shell cache + push notifications. */
-const CACHE = 'lwh-appt-v4.3.0';
-const SHELL = ['./', 'index.html', 'assets/css/theme.css?v=4.3.0', 'assets/css/app.css?v=4.3.0', 'assets/css/clean.css?v=4.3.0', 'assets/css/bold.css?v=4.3.0', 'assets/js/app.js?v=4.3.0',
+const CACHE = 'lwh-appt-v4.4.0';
+const SHELL = ['./', 'index.html', 'assets/css/theme.css?v=4.4.0', 'assets/css/app.css?v=4.4.0', 'assets/css/clean.css?v=4.4.0', 'assets/css/bold.css?v=4.4.0', 'assets/css/units.css?v=4.4.0', 'assets/css/photos.css?v=4.4.0', 'assets/js/app.js?v=4.4.0', 'assets/js/units.js?v=4.4.0', 'assets/js/photos.js?v=4.4.0',
   'assets/img/logo.png', 'assets/img/entrance.jpg?v=3', 'assets/icons/appt-192.png', 'assets/icons/appt-favicon.png', 'manifest.webmanifest',
   'assets/fonts/red-hat-display-latin-800-normal.woff2', 'assets/fonts/red-hat-display-latin-900-normal.woff2', 'assets/fonts/red-hat-display-latin-900-italic.woff2', 'assets/fonts/inter-latin-400-normal.woff2', 'assets/fonts/inter-latin-500-normal.woff2', 'assets/fonts/inter-latin-600-normal.woff2', 'assets/fonts/inter-latin-700-normal.woff2'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('lwh-appt-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return; // never cache API calls
+  if (/\/dock(\/|$)/.test(u.pathname)) return;   // the dock app has its own worker (dock/sw.js)
   if (e.request.mode === 'navigate') {
     e.respondWith(fetch(e.request).then((r) => { const c = r.clone(); caches.open(CACHE).then((x) => x.put('index.html', c)); return r; }).catch(() => caches.match('index.html')));
     return;

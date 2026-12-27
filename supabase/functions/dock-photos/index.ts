@@ -2,7 +2,7 @@
   DOCK PHOTOS — trailer photos for dock appointments (v1)
   Private bucket "dock-photos", rows in appt_photos.
   Team sign-in (appt_sessions token) required for everything.
-  Team "admin" role can add/delete; "viewer" can look and print.
+  Team "admin" role can add/delete; "dock" can add, and delete their own from the last day (v4.4.0); "viewer" can look and print.
 
   POST JSON { action, token, ... }
     list    { appt_id }                          -> { ok, photos:[{id,kind,note,taken_by,taken_at,url}] }
@@ -41,10 +41,13 @@ const json = (b: unknown, s: number, o: string | null) =>
 
 async function who(token: string) {
   if (!token || token.length < 20) return null;
-  const { data } = await db.rpc("appt_admin_of", { p_token: token });
-  // deno-lint-ignore no-explicit-any
-  const m: any = Array.isArray(data) ? data[0] : data;
-  return m && m.id ? { name: String(m.name), role: String(m.role || "viewer") } : null;
+  for (const fn of ["appt_admin_of", "appt_dock_of"]) {   // dock logins are only known to the second one
+    const { data } = await db.rpc(fn, { p_token: token });
+    // deno-lint-ignore no-explicit-any
+    const m: any = Array.isArray(data) ? data[0] : data;
+    if (m && m.id) return { name: String(m.name), role: String(m.role || "viewer"), sites: (m.sites || []) as number[] };
+  }
+  return null;
 }
 
 function jpeg(b64: unknown, max: number) {
@@ -138,12 +141,12 @@ Deno.serve(async (req) => {
       return json({ ok: true, photos: await signed(data || []) }, 200, origin);
     }
 
-    if (me.role !== "admin") return json({ ok: false, message: "View-only users can't change photos." }, 200, origin);
+    if (me.role !== "admin" && me.role !== "dock") return json({ ok: false, message: "View-only users can't change photos." }, 200, origin);
 
     if (action === "upload") {
       const appt = Number(b.appt_id);
-      const { data: a } = await db.from("appt_appointments").select("id, conf_no").eq("id", appt).maybeSingle();
-      if (!a) return json({ ok: false, message: "That appointment was not found." }, 200, origin);
+      const { data: a } = await db.from("appt_appointments").select("id, conf_no, site_id").eq("id", appt).maybeSingle();
+      if (!a || (me.sites.length && !me.sites.includes(a.site_id))) return json({ ok: false, message: "That appointment was not found." }, 200, origin);
 
       // When it was taken: the phone's time if it is believable (last 14 days, not in the future), else now.
       const now = Date.now(), said = Date.parse(String(b.taken_at || ""));
@@ -187,6 +190,8 @@ Deno.serve(async (req) => {
     if (action === "delete") {
       const { data: row } = await db.from("appt_photos").select("*").eq("id", Number(b.id)).maybeSingle();
       if (!row) return json({ ok: true }, 200, origin);
+      if (me.role === "dock" && (row.taken_by !== me.name || Date.now() - Date.parse(row.taken_at) > 864e5))
+        return json({ ok: false, message: "You can only delete a photo you took in the last day. Ask a supervisor." }, 200, origin);
       await db.storage.from(BUCKET).remove([row.archived_at ? null : row.path, row.thumb_path].filter(Boolean) as string[]);
       await db.from("appt_photos").delete().eq("id", row.id);
       await db.rpc("appt_hist", { p_id: row.appt_id, p_action: "Photo deleted (" + row.kind + ")", p_actor: me.name, p_detail: { photo_id: row.id } });

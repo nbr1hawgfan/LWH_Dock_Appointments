@@ -1,0 +1,8 @@
+/* Unit pictures on a load (assets/js/units.js) */
+.uns { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 5px 0 2px; }
+.un { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; line-height: 1.2; color: inherit; }
+.un svg { width: 48px; height: auto; flex: none; }
+.un-q { font-weight: 700; font-size: 17px; min-width: 11px; text-align: center; } .un-n { font-weight: 500; }
+.un-ca { white-space: nowrap; font-size: 13px; background: #FFE3A8; color: #5E3600; border-radius: 4px; padding: 1px 6px; }
+.uns.big { gap: 6px 20px; margin: 10px 0; } .uns.big .un { gap: 10px; font-size: 16px; } .uns.big .un svg { width: 84px; } .uns.big .un-q { font-size: 24px; min-width: 18px; } .uns.big small { font-size: 14px; font-weight: 400; margin-left: 5px; } .uns.big .un-c { display: block; }
+.u-m { position: relative; } .u-m:has(svg) { padding-left: 64px; } .u-m svg { position: absolute; left: 0; top: 1px; width: 54px; height: auto; }

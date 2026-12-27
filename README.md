@@ -50,12 +50,21 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase. Af
 - Drive month folders older than `DRIVE_KEEP_MONTHS` (36) go to Drive trash. Set it to 0 to keep them forever.
 - One-time setup: paste the updated `gas/Code.gs` into the CALENDAR project and run **`setupArchive()`** (it asks for Drive permission the first time).
 
+## Dock app: schedule.logisticswarehouse.net/dock/ (v4.4.0)
+A phone app for the crew: check in, doors, truck details, photos, Done. No booking, moving, cancelling, reports or settings. Folder `dock/`, installs as its own app (**LWH Dock**; keep `"id": "/dock/"` in its manifest).
+- **Logins:** Settings > Team users > Access **Dock**. Give each person their own name and PIN so photos and check-ins carry the right name. Admins can use it too. A Dock login does not work in the full app: `appt_admin_of()` ignores it, and only `appt_dock_*` functions and `dock-photos` accept it (`supabase/migrations/20261227_appt_dock_role.sql`).
+- **Today** shows what is here now (whatever day it was booked for), due today, **Didn't show** (last 7 days, no-shows included) and **Coming up** (next 4 days). Any other day is a tap on the date; search looks at every date. Checking in a late or early load keeps its booked date; the real arrival time is recorded.
+- Dock users can fix their own mistakes (take off a door, undo a check-in) and delete photos they took in the last day.
+- Typed details save when the box is left. With no signal they and the photos stay on the phone and go out later; the list shows the last copy.
+- **Shared code:** `assets/js/photos.js` (shot list, photo queue, camera) and `assets/js/units.js` (unit pictures) are used by both apps. **Release: raise the one version number everywhere together** (`app.js`, `dock/dock.js`, both `index.html`, both `sw.js`).
+- **Unit pictures** come from ArcBest's open-orders list, on outbound loads in both apps. New models: add them to `read()` at the end of `units.js` and a drawing above it.
+
 ## Camera that stays open (v4.3.0)
-**Open camera** on a load keeps the camera up: pick what the photo shows, tap the shutter as many times as needed, change the type, keep going, then Done. Each shot goes through the same queue as before (stamped, stored on the phone, uploaded in the background). Delete last removes a wrong shot, even one already uploaded. Light, .5x and 2x show only on phones that offer them to web apps. The one-at-a-time buttons stay as a backup and use the phone's own camera app. Code: `openCamera()` in app.js.
+**Open camera** on a load keeps the camera up: pick what the photo shows, tap the shutter as many times as needed, change the type, keep going, then Done. Each shot goes through the same queue as before (stamped, stored on the phone, uploaded in the background). Delete last removes a wrong shot, even one already uploaded. Light, .5x and 2x show only on phones that offer them to web apps. The one-at-a-time buttons stay as a backup and use the phone's own camera app. Code: `openCamera()` in photos.js.
 
 ## Photo shot list and saved-on-the-phone photos (v4.2.0)
 - **Buttons:** Seal · Truck name · Trailer # · Product · Trailer loaded · Doors and plate · Damage. **Seal, Truck name, Product and Trailer loaded** are asked for
-  before Done; the message names what is missing and can be passed. Trailer # says "if shown", Doors and plate "if you can". Change the lists at `SHOTS`, `PHOTO_NEED` and `PHOTO_HINT` in `app.js`.
+  before Done; the message names what is missing and can be passed. Trailer # says "if shown", Doors and plate "if you can". Change the lists at `SHOTS`, `PHOTO_NEED` and `PHOTO_HINT` in `photos.js`.
 - "Trailer open" is gone from the buttons. Old photos keep that name, and count as Trailer loaded on a load that was in progress at the change.
 - **Every photo is written to the phone (IndexedDB `lwhappt_photos`) before anything else**, then uploaded in the background. It stays there until the server says it has it: closing the
   load, closing the app, losing signal or being signed out doesn't lose it. A yellow bar on every team page and a tag on the board card show what is waiting. It retries by itself.
