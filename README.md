@@ -50,6 +50,16 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase. Af
 - Drive month folders older than `DRIVE_KEEP_MONTHS` (36) go to Drive trash. Set it to 0 to keep them forever.
 - One-time setup: paste the updated `gas/Code.gs` into the CALENDAR project and run **`setupArchive()`** (it asks for Drive permission the first time).
 
+## Photo shot list and saved-on-the-phone photos (v4.2.0)
+- **Buttons:** Seal · Truck name · Trailer # · Product · Trailer loaded · Doors and plate · Damage. **Seal, Truck name, Product and Trailer loaded** are asked for
+  before Done; the message names what is missing and can be passed. Trailer # says "if shown", Doors and plate "if you can". Change the lists at `SHOTS`, `PHOTO_NEED` and `PHOTO_HINT` in `app.js`.
+- "Trailer open" is gone from the buttons. Old photos keep that name, and count as Trailer loaded on a load that was in progress at the change.
+- **Every photo is written to the phone (IndexedDB `lwhappt_photos`) before anything else**, then uploaded in the background. It stays there until the server says it has it: closing the
+  load, closing the app, losing signal or being signed out doesn't lose it. A yellow bar on every team page and a tag on the board card show what is waiting. It retries by itself.
+- The `dock-photos` function saves a resent photo once (`client_id`) and keeps the time it was taken (`taken_at`), not the time it uploaded.
+- iPhones only upload while the app is open on screen.
+- A new photo type must be added in `app.js`, in `KINDS` in the `dock-photos` function, and in `KINDS` in the LWH_Load_Photos viewer.
+
 ## Taking photos (v2.0.0)
 - Photos are at the **top** of the load window: four big buttons — **Seal · Trailer open · Product/Loaded · Damage**. One tap opens the camera already tagged; each turns green with a count once taken.
 - Photos save in the background ("Saving 2 photos… keep shooting"), so you can take the next one right away. If one fails it shows a **Retry** button.

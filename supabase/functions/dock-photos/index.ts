@@ -9,6 +9,8 @@
     upload  { appt_id, kind, note, data }        -> { ok, photo }      data = base64 JPEG (already resized in the app)
     delete  { id }                               -> { ok }
     upload also takes thumb = base64 JPEG (~360px) kept for the board grid.
+    v4.2.0: upload also takes client_id (uuid made on the phone; sending the same photo twice saves it once)
+    and taken_at (when the shutter was pressed, for photos that waited on the phone for a signal).
 
   Archive (Apps Script, mailer key instead of a team token; v1.9.0):
     archive_due   { key, limit }                 -> { ok, days, items:[{id,url,kind,note,taken_at,taken_by,appt:{...}}] }
@@ -19,7 +21,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const ALLOWED = ["https://schedule.logisticswarehouse.net", "https://nbr1hawgfan.github.io", "http://localhost:8766", "http://localhost:8080"];
 const BUCKET = "dock-photos";
-const KINDS = ["seal", "open", "load", "damage", "paperwork", "other"];
+const KINDS = ["seal", "truck", "trailer", "load", "full", "doors", "open", "damage", "paperwork", "other"];   // open = "Trailer open", used before v4.2.0
 const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_THUMB = 200 * 1024;
 const MAX_PER_APPT = 60;
@@ -142,24 +144,42 @@ Deno.serve(async (req) => {
       const appt = Number(b.appt_id);
       const { data: a } = await db.from("appt_appointments").select("id, conf_no").eq("id", appt).maybeSingle();
       if (!a) return json({ ok: false, message: "That appointment was not found." }, 200, origin);
+
+      // When it was taken: the phone's time if it is believable (last 14 days, not in the future), else now.
+      const now = Date.now(), said = Date.parse(String(b.taken_at || ""));
+      const taken = Number.isFinite(said) && said > now - 14 * 864e5 && said < now ? said : now;
+      const late = now - taken > 60000;
+
+      // Same photo sent twice (the first answer never reached the phone): give back the one already saved.
+      const cid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(b.client_id || "")) ? String(b.client_id).toLowerCase() : null;
+      const saved = async () => cid ? (await db.from("appt_photos").select("*").eq("appt_id", appt).like("path", `%/${cid}.jpg`).limit(1)).data?.[0] : null;
+      const had = await saved();
+      if (had) return json({ ok: true, photo: (await signed([had]))[0] }, 200, origin);
+
       const { count } = await db.from("appt_photos").select("id", { count: "exact", head: true }).eq("appt_id", appt);
       if ((count || 0) >= MAX_PER_APPT) return json({ ok: false, message: `This load already has ${MAX_PER_APPT} photos.` }, 200, origin);
       const kind = KINDS.includes(String(b.kind)) ? String(b.kind) : "other";
       const bytes = jpeg(b.data, MAX_BYTES);
       if (!bytes) return json({ ok: false, message: "That photo could not be read. Try again." }, 200, origin);
       const tb = jpeg(b.thumb, MAX_THUMB);
-      const d = new Date().toISOString().slice(0, 10);
-      const name = `${a.conf_no}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.jpg`;
-      const path = `${d.slice(0, 7)}/${name}`;
-      const up = await db.storage.from(BUCKET).upload(path, bytes, { contentType: "image/jpeg", upsert: false });
+      const d = new Date(cid ? taken : now).toISOString().slice(0, 10);
+      const name = cid ? `${a.conf_no}/${cid}.jpg` : `${a.conf_no}/${now}-${crypto.randomUUID().slice(0, 8)}.jpg`;
+      const path = `${d.slice(0, 7)}/${name}`, upsert = !!cid;
+      const up = await db.storage.from(BUCKET).upload(path, bytes, { contentType: "image/jpeg", upsert });
       if (up.error) throw up.error;
       let thumb_path: string | null = `thumbs/${d.slice(0, 7)}/${name}`;
-      if (!tb || (await db.storage.from(BUCKET).upload(thumb_path, tb, { contentType: "image/jpeg", upsert: false })).error) thumb_path = null;
+      if (!tb || (await db.storage.from(BUCKET).upload(thumb_path, tb, { contentType: "image/jpeg", upsert })).error) thumb_path = null;
       const { data: row, error } = await db.from("appt_photos").insert({
-        appt_id: appt, path, thumb_path, kind, note: String(b.note || "").trim().slice(0, 200) || null, taken_by: me.name,
+        appt_id: appt, path, thumb_path, kind, note: String(b.note || "").trim().slice(0, 200) || null, taken_by: me.name, taken_at: new Date(taken).toISOString(),
         bytes: bytes.length, w: Number(b.w) || null, h: Number(b.h) || null,
       }).select("*").single();
-      if (error) { await db.storage.from(BUCKET).remove([path, thumb_path].filter(Boolean) as string[]); throw error; }
+      if (error) {
+        const twin = error.code === "23505" ? await saved() : null;   // two copies arrived at the same moment
+        if (twin) return json({ ok: true, photo: (await signed([twin]))[0] }, 200, origin);
+        await db.storage.from(BUCKET).remove([path, thumb_path].filter(Boolean) as string[]); throw error;
+      }
+      // The TLand export looks for photos by the time taken, so a late one marks its load as changed.
+      if (late) await db.from("appt_appointments").update({ updated_at: new Date().toISOString() }).eq("id", appt);
       await db.rpc("appt_hist", { p_id: appt, p_action: "Photo added (" + kind + ")", p_actor: me.name, p_detail: { photo_id: row.id } });
       return json({ ok: true, photo: (await signed([row]))[0] }, 200, origin);
     }
@@ -178,3 +198,4 @@ Deno.serve(async (req) => {
     return json({ ok: false, message: "Something went wrong saving the photo. Try again." }, 200, origin);
   }
 });
+

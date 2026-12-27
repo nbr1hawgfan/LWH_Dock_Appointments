@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '4.1.0';
+  const VERSION = '4.2.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -1056,6 +1056,7 @@
     };
   }
   async function teamLogout() {
+    if (PQ.list.length && !confirm(PQ.list.length + ' photo' + (PQ.list.length === 1 ? ' has' : 's have') + ' not uploaded yet. They stay on this phone and finish after the next team sign in here.\n\nSign out anyway?')) return;
     try { await rpc('appt_admin_logout', { p_token: S.team.token }); } catch (e) { /* ignore */ }
     S.team.token = null; LS.del('team_token'); LS.del('team_name'); LS.del('team_role'); LS.del('team_shared');
     go('home');
@@ -1441,7 +1442,7 @@
       '<div style="margin-top:16px"><button class="btn btn-ghost btn-sm" type="button" id="mHist">Show history &amp; emails</button><div id="histBox" class="hist"></div></div>',
     '<button class="btn btn-ghost" type="button" id="mClose">Close</button>' + (a.direction === 'OUT' ? '<button class="btn btn-ghost" type="button" id="mStage">Print staging sheet</button>' : '') + '<button class="btn btn-ghost" type="button" id="mEdit">Edit details</button>' +
       (ed ? '<button class="btn btn-ghost" type="button" id="mMove">Reschedule</button>' : '') + '<button class="btn btn-black" type="button" id="mSave">Save</button>', true);
-    $('#mClose', m.el).onclick = () => m.close();
+    $('#mClose', m.el).onclick = $('.modal-x', m.el).onclick = () => { if (!ph.leaveOk()) return; m.close(); if (ph.waiting() && S.view === 'board') renderBoard(); };
     const un = $('#mUndo', m.el); if (un) un.onclick = () => { m.close(); undoModal(a); };
     const stg = $('#mStage', m.el); if (stg) stg.onclick = () => printStagingSheets(a.local_date, [a]);
     $('#mDph').addEventListener('input', (e) => retype(e.target, fmtPhone));
@@ -1459,9 +1460,11 @@
         toast('Enter the trucking company before this load can be Done.', true);
         act.classList.add('need'); act.scrollIntoView({ block: 'center' }); act.focus({ preventScroll: true }); return;
       }
-      if (ph.q.some((x) => !x.failed) && !confirm('Photos are still saving. Save now anyway? (They keep saving while this window is open.)')) return;
-      if (p.status === 'DONE' && ph.photos.length < PHOTO_MIN &&
-          !confirm('This load has ' + ph.photos.length + ' photo' + (ph.photos.length === 1 ? '' : 's') + '. Inbound and outbound loads need at least ' + PHOTO_MIN + '.\n\nMark it done anyway?')) return;
+      if (p.status === 'DONE') {
+        const miss = ph.missing();
+        if (miss && miss.length && !confirm('No photo yet of:\n\n' + miss.map((k) => '•  ' + kindName(k, a.direction)).join('\n') + '\n\nTap Cancel to go back and take ' + (miss.length === 1 ? 'it' : 'them') + ', or OK to mark this load done anyway.')) return;
+      }
+      if (!ph.leaveOk()) return;
       if (p.status === 'AT_DOOR' && !p.door) { toast('Pick a dock door first.', true); $('#mDoor').focus(); return; }
       if (p.status === 'CANCELLED') {
         const ans = await teamCancelAsk(a);
@@ -1473,7 +1476,7 @@
       try {
         const r = await trpc('appt_admin_update', { p_id: a.id, p });
         if (!r.ok) { toast(r.message, true); return; }
-        m.close(); toast(p.status ? 'Marked ' + STATUS[p.status].toLowerCase() + '.' : 'Saved.'); await refreshCurrent(true);
+        const w = ph.waiting(); m.close(); toast((p.status ? 'Marked ' + STATUS[p.status].toLowerCase() + '.' : 'Saved.') + (w ? ' ' + w + ' photo' + (w === 1 ? ' is' : 's are') + ' still uploading.' : '')); await refreshCurrent(true);
       } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }
     };
     $$('.status-btns [data-s]', m.el).forEach((b) => b.onclick = () => save({ status: b.dataset.s }));
@@ -1982,16 +1985,25 @@
   }
 
   // ---------- printable dock sheet: landscape, page 1 inbound, page 2 outbound ----------
-  // ---------- Trailer photos (v1.7.0) — at least 3 per inbound/outbound load, plus any damage ----------
+  // ---------- Trailer photos (v1.7.0; shot list and saved-on-the-phone queue v4.2.0) ----------
   // Stored privately in Supabase (bucket dock-photos, table appt_photos) through the dock-photos function.
-  const PHOTO_MIN = 3;
+  // A new photo type needs adding in three places: here, KINDS in the dock-photos function, and KINDS in the LWH_Load_Photos viewer.
+  const PHOTO_MIN = 3;   // board only: a Done load with fewer shows its count in red
   const PHOTO_FN = SB + '/functions/v1/dock-photos';
-  const PHOTO_KINDS = (dir) => [['seal', 'Seal'], ['open', 'Trailer open'], ['load', dir === 'IN' ? 'Product / unloading' : 'Loaded trailer'],
-    ['damage', 'Damage'], ['paperwork', 'BOL / paperwork'], ['other', 'Other']];
-  const kindName = (k, dir) => (PHOTO_KINDS(dir).find((x) => x[0] === k) || [k, k])[1];
+  const PHOTO_NAMES = { seal: 'Seal', truck: 'Truck name', trailer: 'Trailer #', load: 'Product', full: 'Trailer loaded', doors: 'Doors and plate', damage: 'Damage', paperwork: 'BOL / paperwork', other: 'Other', open: 'Trailer open' };
+  const SHOTS = ['seal', 'truck', 'trailer', 'load', 'full', 'doors', 'damage'];       // the big buttons, in order
+  const PHOTO_NEED = ['seal', 'truck', 'load', 'full'];                                // asked for before Done
+  const PHOTO_HINT = { trailer: 'if shown', doors: 'if you can' };
+  // before v4.2.0 there was one "Trailer open" shot, and an outbound "load" photo meant the loaded trailer
+  const NEW_SHOTS_AT = '2026-12-27T13:00:00Z';
+  const kindName = (k, dir, at) => (k === 'load' && dir === 'OUT' && at && new Date(at) < new Date(NEW_SHOTS_AT) ? 'Loaded trailer' : PHOTO_NAMES[k] || k);
+  const photoMissing = (kinds) => PHOTO_NEED.filter((k) => !kinds.includes(k) && !(k === 'full' && kinds.includes('open')));
   async function photoApi(body) {
-    const r = await fetch(PHOTO_FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: S.team.token }, body)) });
-    const j = await r.json().catch(() => ({ ok: false, message: 'Server error ' + r.status }));
+    const lost = () => Object.assign(new Error('No connection. Check your signal and try again.'), { lost: true });
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), body.action === 'upload' ? 60000 : 25000);
+    let r, j;
+    try { r = await fetch(PHOTO_FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: S.team.token }, body)), signal: ac.signal }); j = await r.json(); }
+    catch (e) { if (r && !r.ok) j = { ok: false, message: 'Server error ' + r.status }; else throw lost(); } finally { clearTimeout(t); }
     if (j && j.error === 'signed_out') { S.team.token = null; LS.del('team_token'); toast('Please sign in again.', true); go('login'); throw new Error('signed_out'); }
     return j;
   }
@@ -2016,105 +2028,192 @@
     t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
     return { data: c.toDataURL('image/jpeg', 0.72), thumb: t.toDataURL('image/jpeg', 0.6), w, h };
   }
-  function stampFor(a, kind) {
-    const t = new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', year: '2-digit', hour: 'numeric', minute: '2-digit' });
+  function stampFor(a, kind, at) {
+    const t = new Date(at).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', year: '2-digit', hour: 'numeric', minute: '2-digit' });
     return 'LWH · ' + a.conf_no + ' · ' + (a.direction === 'IN' ? 'IN' : 'OUT') + ' · ' + carrierOf(a) + ' · PO/BOL ' + a.ref_no + (a.trailer_no ? ' · TRL ' + a.trailer_no : '') + (a.seal_no ? ' · SEAL ' + a.seal_no : '') + ' · ' + kindName(kind, a.direction) + ' · ' + t;
   }
-  // v2.0.0 — one tap per photo type: each big button opens the camera already tagged (Seal / Trailer open /
-  // Product / Damage). Photos save in the background so the next one can be taken right away.
-  const SHOTS = (dir) => [['seal', 'Seal'], ['open', 'Trailer open'], ['load', dir === 'IN' ? 'Product' : 'Loaded'], ['damage', 'Damage']];
-  const REQ_KINDS = ['seal', 'open', 'load'];
+  /* v4.2.0 — photos waiting to upload. A photo is written to this phone first and stays until the server has it, so closing the
+     load, closing the app or losing signal can't lose it. One queue for the whole app; the load window only shows its part. */
+  const PQ = { list: [], busy: false, timer: null, view: null };
+  function pdb(mode, f) {
+    return Promise.race([new Promise((ok, bad) => {
+      const o = indexedDB.open('lwhappt_photos', 1);
+      o.onupgradeneeded = () => o.result.createObjectStore('q', { keyPath: 'id' });
+      o.onerror = () => bad(o.error);
+      o.onsuccess = () => {
+        const d = o.result, t = d.transaction('q', mode), r = f(t.objectStore('q'));
+        t.oncomplete = () => { d.close(); ok(r.result); };
+        t.onerror = t.onabort = () => { d.close(); bad(t.error || new Error('storage')); };
+      };
+    }), new Promise((ok, bad) => setTimeout(() => bad(new Error('storage slow')), 8000))]);
+  }
+  const newId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)));
+  const pqMeta = (x) => ({ id: x.id, appt_id: x.appt_id, conf: x.conf, dir: x.dir, who: x.who, kind: x.kind, note: x.note, stamp: x.stamp, at: x.at });
+  function pqAdd(a, file, kind, note) {
+    const at = new Date().toISOString();
+    const x = { id: newId(), appt_id: a.id, conf: a.conf_no, dir: a.direction, who: carrierOf(a), kind, note, at, stamp: stampFor(a, kind, at), preview: URL.createObjectURL(file), tries: 0, next: 0, safe: false };
+    PQ.list.push(x);
+    x.ready = (async () => {
+      const rec = Object.assign(pqMeta(x), { type: file.type || 'image/jpeg' });
+      try { rec.buf = await file.arrayBuffer(); await pdb('readwrite', (s) => s.put(rec)); x.safe = true; }
+      catch (e) { x.rec = Object.assign(rec, { file }); }   // private mode or a full phone: keep it in memory and say so before leaving
+    })();
+    pqPaint(); pqRun();
+  }
+  async function pqDrop(x) {
+    PQ.list = PQ.list.filter((y) => y !== x); URL.revokeObjectURL(x.preview);
+    try { await x.ready; await pdb('readwrite', (s) => s.delete(x.id)); } catch (e) { /* the server keeps a photo once even if it is sent again */ }
+  }
+  async function pqRun() {
+    clearTimeout(PQ.timer);
+    if (PQ.busy) return;
+    PQ.busy = true;
+    let saved = 0;
+    try {
+      for (;;) {
+        const x = S.team.token && PQ.list.find((y) => y.next <= Date.now());
+        if (!x) break;
+        try {
+          await x.ready;
+          let r = x.rec || await pdb('readonly', (s) => s.get(x.id));
+          if (!r) { PQ.list = PQ.list.filter((y) => y !== x); continue; }   // another window already sent it
+          if (!r.data) {
+            let sm;
+            try { sm = await shrinkPhoto(r.file || new Blob([r.buf], { type: r.type }), x.stamp); } catch (e) { throw new Error('This photo can\'t be read. Take it again.'); }
+            r = Object.assign(pqMeta(x), sm);
+            if (x.rec) x.rec = r; else await pdb('readwrite', (s) => s.put(r)).catch(() => {});
+          }
+          const res = await photoApi({ action: 'upload', appt_id: x.appt_id, kind: x.kind, note: x.note, data: r.data, thumb: r.thumb, w: r.w, h: r.h, client_id: x.id, taken_at: x.at });
+          if (!res.ok) throw new Error(res.message);
+          await pqDrop(x); saved++;
+          if (PQ.view) PQ.view(x, res.photo);
+          pqPaint();
+        } catch (e) {
+          if (e.message === 'signed_out') break;
+          x.tries++; x.err = e.message || 'Not saved yet'; x.next = Date.now() + Math.min(300000, 4000 * Math.pow(2, x.tries));
+          pqPaint();
+          if (e.lost) { PQ.list.forEach((y) => { y.next = Math.max(y.next, x.next); }); break; }   // no signal: don't try the rest one by one
+        }
+      }
+    } finally {
+      PQ.busy = false;
+      const nx = PQ.list.reduce((m, y) => Math.min(m, y.next), Infinity);
+      if (nx < Infinity && S.team.token) PQ.timer = setTimeout(pqRun, Math.max(500, nx - Date.now()));
+      if (saved) { toast(saved + ' photo' + (saved === 1 ? '' : 's') + ' saved.'); if (['board', 'calendar', 'shipments'].includes(S.view)) refreshCurrent(true); }
+      pqPaint();
+    }
+  }
+  const pqNow = () => { PQ.list.forEach((x) => { x.next = 0; }); return pqRun(); };
+  let pqShown = '';
+  function pqPaint() {
+    if (PQ.view) PQ.view();
+    const n = PQ.list.length, late = PQ.list.some((x) => x.tries || Date.now() - new Date(x.at) > 15000), el = $('#phWait');
+    const text = !n || !late ? '' : n + ' photo' + (n === 1 ? '' : 's') + (S.team.token ? ' waiting to upload' : ' waiting. Sign in to the LWH team to finish');
+    if (text === pqShown) return;
+    pqShown = text; el.hidden = !text;
+    el.innerHTML = text ? '<span>' + esc(text) + '</span><button type="button" class="btn btn-black btn-sm">See</button>' : '';
+    if (text) el.querySelector('button').onclick = pqModal;
+  }
+  function pqModal() {
+    const m = modal('Photos waiting to upload', '<p style="margin:0 0 14px">These are saved on this phone. They upload by themselves when there is a signal. Keep the app open until they finish.</p><div class="pw-list">' +
+      PQ.list.map((x) => '<div><img src="' + x.preview + '" alt=""><div><b>' + esc(kindName(x.kind, x.dir)) + '</b><small>' + esc(x.conf + ' · ' + x.who) + '</small><small>' + esc(fmtStamp(x.at)) + (x.err ? ' · ' + esc(x.err) : '') + (x.safe ? '' : ' · Not stored on the phone. Keep this open.') + '</small></div><button type="button" class="btn btn-ghost btn-sm" data-x="' + x.id + '">Delete</button></div>').join('') + '</div>',
+      '<button class="btn btn-ghost" type="button" id="pwX">Close</button><button class="btn btn-black" type="button" id="pwGo">Try now</button>');
+    $('#pwX', m.el).onclick = () => m.close();
+    $('#pwGo', m.el).onclick = async () => { if (!S.team.token) { m.close(); go('login'); return; } busy(true, 'Uploading…'); try { await pqNow(); } finally { busy(false); } m.close(); if (PQ.list.length) pqModal(); };
+    $$('[data-x]', m.el).forEach((b) => b.onclick = async () => { const x = PQ.list.find((y) => y.id === b.dataset.x); if (x && !confirm('Delete this photo? It has not been uploaded, so this can\'t be undone.')) return; if (x) await pqDrop(x); m.close(); pqPaint(); if (PQ.list.length) pqModal(); });
+  }
+  async function pqStart() {
+    window.addEventListener('beforeunload', (e) => { if (PQ.list.some((x) => !x.safe)) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('online', pqNow);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && PQ.list.length) pqNow(); });
+    setInterval(() => { pqPaint(); if (PQ.list.length) pqRun(); }, 10000);
+    if (!window.indexedDB) return;
+    try {
+      const old = await pdb('readonly', (s) => s.getAll());
+      old.sort((a, b) => (a.at < b.at ? -1 : 1)).forEach((r) => {
+        if (PQ.list.some((x) => x.id === r.id)) return;
+        PQ.list.push(Object.assign(pqMeta(r), { preview: r.thumb || URL.createObjectURL(new Blob([r.buf], { type: r.type })), tries: 0, next: 0, safe: true, ready: Promise.resolve() }));
+      });
+      if (PQ.list.length) { pqPaint(); pqRun(); }
+    } catch (e) { /* nothing saved, or storage is blocked */ }
+  }
+
   function photoSectionHtml(a, ed) {
+    const cam = (k) => '<input type="file" accept="image/*" capture="environment" data-k="' + k + '" hidden>';
     return '<div class="ph-sec ph-top"><div class="ph-head"><div class="lbl-sm" style="margin:0">Trailer photos</div><span id="phNeed" class="ph-need"></span></div>' +
-      (ed ? '<div class="ph-shoot">' + SHOTS(a.direction).map((k) => '<label class="ph-shot' + (k[0] === 'damage' ? ' dmg' : '') + '" data-k="' + k[0] + '">' +
-          '<input type="file" accept="image/*" capture="environment" hidden><span class="ic">📷</span><span class="nm">' + esc(k[1]) + '</span><span class="ck" data-ck="' + k[0] + '"></span></label>').join('') + '</div>' +
-        '<div class="ph-row"><div class="field" style="margin:0;flex:1"><label for="phNote">Note (next photo)</label><input class="input" id="phNote" placeholder="e.g. crushed corner, pallet 3" maxlength="200"></div></div>' +
+      (ed ? '<div class="ph-shoot">' + SHOTS.map((k) => '<label class="ph-shot' + (k === 'damage' ? ' dmg' : '') + '" data-k="' + k + '">' + cam(k) + '<span class="ic">📷</span><span class="nm">' + esc(PHOTO_NAMES[k]) + '</span><span class="ck" data-ck="' + k + '"></span></label>').join('') + '</div>' +
         '<div class="ph-q" id="phQ" hidden></div>' +
+        '<div class="ph-row"><div class="field" style="margin:0;flex:1"><label for="phNote">Note (next photo)</label><input class="input" id="phNote" placeholder="e.g. crushed corner, pallet 3" maxlength="200"></div></div>' +
         '<details class="ph-more"><summary>More photo types · add from library · print</summary><div class="ph-btns">' +
-          '<label class="btn btn-ghost btn-sm">📷 BOL / paperwork<input type="file" accept="image/*" capture="environment" data-k="paperwork" hidden></label>' +
-          '<label class="btn btn-ghost btn-sm">📷 Other<input type="file" accept="image/*" capture="environment" data-k="other" hidden></label>' +
-          '<select class="input" id="phPickKind" style="width:auto;padding:6px 8px">' + PHOTO_KINDS(a.direction).map((k) => '<option value="' + k[0] + '"' + (k[0] === 'load' ? ' selected' : '') + '>' + esc(k[1]) + '</option>').join('') + '</select>' +
+          '<label class="btn btn-ghost btn-sm">📷 BOL / paperwork' + cam('paperwork') + '</label><label class="btn btn-ghost btn-sm">📷 Other' + cam('other') + '</label>' +
+          '<select class="input" id="phPickKind" aria-label="Type for library photos" style="width:auto;padding:6px 8px">' + SHOTS.concat('paperwork', 'other').map((k) => '<option value="' + k + '"' + (k === 'load' ? ' selected' : '') + '>' + esc(PHOTO_NAMES[k]) + '</option>').join('') + '</select>' +
           '<label class="btn btn-ghost btn-sm">Add from library<input type="file" accept="image/*" multiple id="phPick" hidden></label>' +
           '<button type="button" class="btn btn-ghost btn-sm" id="phPrint">Print photo record</button></div></details>'
         : '<div class="ph-btns">' + '<button type="button" class="btn btn-ghost btn-sm" id="phPrint">Print photo record</button></div>') +
       '<div class="ph-grid" id="phGrid"><div class="hint">Loading photos…</div></div></div>';
   }
-  const PHOTO_PENDING = { n: 0 };
-  window.addEventListener('beforeunload', (e) => { if (PHOTO_PENDING.n) { e.preventDefault(); e.returnValue = ''; } });
   function wirePhotos(a, m, ed) {
-    const st = { photos: [], q: [], running: false };
+    const st = { photos: [], loaded: false };
+    const mine = () => PQ.list.filter((x) => x.appt_id === a.id);
+    const kinds = () => st.photos.concat(mine()).map((p) => p.kind);
     const draw = () => {
-      const saved = st.photos, n = saved.length, dmg = saved.some((p) => p.kind === 'damage');
-      a.photos = n; a.damage = dmg;
-      const need = $('#phNeed', m.el);
-      if (need) { need.className = 'ph-need ' + (n >= PHOTO_MIN ? 'ok' : 'short'); need.textContent = n + ' of ' + PHOTO_MIN + ' required' + (n >= PHOTO_MIN ? ' ✓' : '') + (dmg ? ' · damage noted' : ''); }
-      $$('[data-ck]', m.el).forEach((c) => { const k = c.dataset.ck, cnt = saved.filter((p) => p.kind === k).length + st.q.filter((x) => x.kind === k && !x.failed).length;
-        c.textContent = cnt ? '✓ ' + cnt : (REQ_KINDS.includes(k) ? 'needed' : ''); c.parentNode.classList.toggle('done', !!cnt); });
+      const saved = st.photos, q = mine(), n = saved.length, dmg = kinds().includes('damage'), all = kinds();
+      if (st.loaded) { a.photos = n; a.damage = saved.some((p) => p.kind === 'damage'); }
+      const need = $('#phNeed', m.el), miss = photoMissing(all), got = PHOTO_NEED.length - miss.length;
+      if (need && st.loaded) { need.className = 'ph-need ' + (miss.length ? 'short' : 'ok'); need.textContent = (miss.length ? got + ' of ' + PHOTO_NEED.length + ' needed' : 'All ' + PHOTO_NEED.length + ' taken ✓') + (dmg ? ' · damage noted' : ''); }
+      $$('[data-ck]', m.el).forEach((c) => { const k = c.dataset.ck, cnt = all.filter((x) => x === k).length;
+        c.textContent = cnt ? '✓ ' + cnt : miss.includes(k) ? 'needed' : PHOTO_HINT[k] || ''; c.parentNode.classList.toggle('done', !!cnt); });
       const qb = $('#phQ', m.el);
-      if (qb) { const up = st.q.filter((x) => !x.failed).length, bad = st.q.filter((x) => x.failed).length;
-        qb.hidden = !up && !bad;
-        qb.innerHTML = (up ? '<span class="spin dark sm"></span> Saving ' + up + ' photo' + (up === 1 ? '' : 's') + '… keep shooting' : '') + (bad ? ' <span class="bad">' + bad + ' didn\'t save</span> <button type="button" class="btn btn-ghost btn-sm" id="phRetry">Retry</button>' : '');
-        const rb = $('#phRetry', m.el); if (rb) rb.onclick = () => { st.q.forEach((x) => { x.failed = false; }); run(); draw(); }; }
-      const pend = st.q.map((x) => '<figure class="ph pend' + (x.kind === 'damage' ? ' dmg' : '') + (x.failed ? ' fail' : '') + '"><a><img src="' + x.preview + '" alt=""></a><figcaption><b>' + esc(kindName(x.kind, a.direction)) + '</b><br>' + (x.failed ? 'Not saved' : 'Saving…') + '</figcaption></figure>').join('');
-      $('#phGrid', m.el).innerHTML = (n || st.q.length) ? saved.map((p) =>
-        '<figure class="ph' + (p.kind === 'damage' ? ' dmg' : '') + '"><a href="' + esc(p.url || '#') + '" target="_blank" rel="noopener"' + (p.archived ? ' title="Archived — opens the full photo in Google Drive"' : '') + '>' +
-        ((p.thumb || p.url) ? '<img src="' + esc(p.thumb || p.url) + '" alt="' + esc(kindName(p.kind, a.direction)) + ' photo" loading="lazy">' : '<span class="ph-drive">Open in<br>Google Drive</span>') +
-        (p.archived ? '<span class="ph-arch">Drive</span>' : '') + '</a>' +
-        '<figcaption><b>' + esc(kindName(p.kind, a.direction)) + '</b><br>' + esc(fmtStamp(p.taken_at)) + ' · ' + esc(p.taken_by || '') + (p.note ? '<br><i>' + esc(p.note) + '</i>' : '') + '</figcaption>' +
-        (ed ? '<button type="button" class="ph-del" data-del="' + p.id + '" title="Delete photo" aria-label="Delete photo">×</button>' : '') + '</figure>').join('') + pend
-        : '<div class="hint">No photos yet. ' + (ed ? 'Tap Seal, Trailer open and ' + (a.direction === 'IN' ? 'Product' : 'Loaded') + ' above — plus Damage if there is any.' : '') + '</div>';
+      if (qb) { const bad = q.find((x) => x.tries), un = q.some((x) => x.tries && !x.safe);
+        qb.hidden = !q.length;
+        qb.innerHTML = !q.length ? '' : bad ? '<span class="bad" style="flex:1">' + q.length + ' photo' + (q.length === 1 ? '' : 's') + (un ? ' not saved yet. Keep this load open. ' : ' saved on this phone, waiting to upload. ') + esc(bad.err) + '</span><button type="button" class="btn btn-ghost btn-sm" id="phRetry">Try now</button>'
+          : '<span class="spin dark sm"></span> Saving ' + q.length + ' photo' + (q.length === 1 ? '' : 's') + '… keep shooting';
+        const rb = $('#phRetry', m.el); if (rb) rb.onclick = pqNow; }
+      const fig = (cls, img, cap, del) => '<figure class="ph' + cls + '">' + img + '<figcaption>' + cap + '</figcaption>' + (ed ? '<button type="button" class="ph-del" ' + del + ' title="Delete photo" aria-label="Delete photo">×</button>' : '') + '</figure>';
+      $('#phGrid', m.el).innerHTML = (n || q.length) ? saved.map((p) => fig(p.kind === 'damage' ? ' dmg' : '',
+        '<a href="' + esc(p.url || '#') + '" target="_blank" rel="noopener"' + (p.archived ? ' title="Archived — opens the full photo in Google Drive"' : '') + '>' +
+        ((p.thumb || p.url) ? '<img src="' + esc(p.thumb || p.url) + '" alt="' + esc(kindName(p.kind, a.direction, p.taken_at)) + ' photo" loading="lazy">' : '<span class="ph-drive">Open in<br>Google Drive</span>') + (p.archived ? '<span class="ph-arch">Drive</span>' : '') + '</a>',
+        '<b>' + esc(kindName(p.kind, a.direction, p.taken_at)) + '</b><br>' + esc(fmtStamp(p.taken_at)) + ' · ' + esc(p.taken_by || '') + (p.note ? '<br><i>' + esc(p.note) + '</i>' : ''), 'data-del="' + p.id + '"')).join('') +
+        q.map((x) => fig(' pend' + (x.kind === 'damage' ? ' dmg' : '') + (x.tries ? ' fail' : ''), '<a><img src="' + x.preview + '" alt=""></a>', '<b>' + esc(kindName(x.kind, a.direction)) + '</b><br>' + (x.tries ? (x.safe ? 'Waiting to upload' : 'Not saved') : 'Saving…'), 'data-drop="' + x.id + '"')).join('')
+        : '<div class="hint">' + (st.loaded ? 'No photos yet.' + (ed ? ' Tap a button above for each one.' : '') : 'Loading photos…') + '</div>';
       $$('[data-del]', m.el).forEach((b) => b.onclick = async () => {
         if (!confirm('Delete this photo? This can\'t be undone.')) return;
         busy(true, 'Deleting…');
         try { const r = await photoApi({ action: 'delete', id: +b.dataset.del }); if (!r.ok) throw new Error(r.message); st.photos = st.photos.filter((p) => p.id !== +b.dataset.del); draw(); refreshCurrent(true); }
         catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }
       });
+      $$('[data-drop]', m.el).forEach((b) => b.onclick = async () => { if (!confirm('Delete this photo? It has not been uploaded, so this can\'t be undone.')) return; const x = PQ.list.find((y) => y.id === b.dataset.drop); if (x) await pqDrop(x); pqPaint(); });
+    };
+    const view = PQ.view = (x, photo) => {   // called whenever the queue changes; with a photo when one of ours was saved
+      if (!m.el.isConnected) { if (PQ.view === view) PQ.view = null; return; }
+      if (photo && x.appt_id === a.id && !st.photos.some((p) => p.id === photo.id)) st.photos.push(photo);
+      draw();
     };
     const load = async () => {
-      try { const r = await photoApi({ action: 'list', appt_id: a.id }); if (!r.ok) throw new Error(r.message); st.photos = (r.photos || []).concat(st.photos.filter((p) => !(r.photos || []).some((x) => x.id === p.id))); draw(); }
-      catch (e) { if (e.message !== 'signed_out') $('#phGrid', m.el).innerHTML = '<div class="note bad">Couldn\'t load photos: ' + esc(e.message) + '</div>'; }
-    };
-    // one upload at a time in the background; the camera buttons stay live the whole time
-    const run = async () => {
-      if (st.running) return;
-      st.running = true;
-      let saved = 0;
-      try {
-        for (;;) {
-          const x = st.q.find((y) => !y.failed);
-          if (!x) break;
-          try {
-            if (!x.s) x.s = await shrinkPhoto(x.file, x.stamp);
-            const r = await photoApi({ action: 'upload', appt_id: a.id, kind: x.kind, note: x.note, data: x.s.data, thumb: x.s.thumb, w: x.s.w, h: x.s.h });
-            if (!r.ok) throw new Error(r.message);
-            st.q.splice(st.q.indexOf(x), 1); PHOTO_PENDING.n--; URL.revokeObjectURL(x.preview);
-            st.photos.push(r.photo); saved++; draw();
-          } catch (e) {
-            if (e.message === 'signed_out') return;
-            x.failed = true; draw(); toast((e && e.message) || 'A photo could not be saved.', true);
-          }
-        }
-      } finally { st.running = false; if (saved) { toast(saved + ' photo' + (saved === 1 ? '' : 's') + ' saved.'); refreshCurrent(true); } }
+      try { const r = await photoApi({ action: 'list', appt_id: a.id }); if (!r.ok) throw new Error(r.message); st.photos = (r.photos || []).concat(st.photos.filter((p) => !(r.photos || []).some((x) => x.id === p.id))); st.loaded = true; if (m.el.isConnected) draw(); }
+      catch (e) { if (e.message !== 'signed_out' && m.el.isConnected) { if (mine().length) draw(); else $('#phGrid', m.el).innerHTML = '<div class="note bad">Couldn\'t load photos: ' + esc(e.message) + '</div>'; } }
     };
     const add = (files, kind) => {
       files = [...(files || [])].filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name));
       if (!files.length) return;
       const noteEl = $('#phNote', m.el), note = noteEl.value.trim();
       noteEl.value = '';
-      const live = Object.assign({}, a, { trailer_no: ($('#mTrl') || {}).value || a.trailer_no, seal_no: ($('#mSeal') || {}).value || a.seal_no });
-      files.forEach((f) => { st.q.push({ file: f, kind, note, stamp: stampFor(live, kind), preview: URL.createObjectURL(f) }); PHOTO_PENDING.n++; });
-      draw(); run();
+      const live = Object.assign({}, a, { trailer_no: ($('#mTrl') || {}).value || a.trailer_no, seal_no: ($('#mSeal') || {}).value || a.seal_no, actual_carrier: ($('#mAct') || {}).value || a.actual_carrier });
+      files.forEach((f) => pqAdd(live, f, kind, note));
     };
     if (ed) {
-      $$('.ph-shot input, .ph-more input[data-k]', m.el).forEach((inp) => inp.onchange = (e) => {
-        add(e.target.files, inp.dataset.k || inp.closest('.ph-shot').dataset.k); e.target.value = '';
-      });
+      $$('.ph-top input[data-k]', m.el).forEach((inp) => inp.onchange = (e) => { add(e.target.files, inp.dataset.k); e.target.value = ''; });
       $('#phPick', m.el).onchange = (e) => { add(e.target.files, $('#phPickKind', m.el).value); e.target.value = ''; };
       $('#mSeal', m.el).addEventListener('input', (e) => retype(e.target, upper));
     }
     $('#phPrint', m.el).onclick = () => printPhotoRecord(Object.assign({}, a, { seal_no: ($('#mSeal') || {}).value || a.seal_no }), st.photos);
-    load();
-    return st;
+    draw(); load();
+    return {
+      waiting: () => mine().length,
+      // null = the saved photos couldn't be read (no signal), so there is nothing to check against
+      missing: () => (st.loaded ? photoMissing(kinds()) : null),
+      leaveOk: () => { const un = mine().filter((x) => !x.safe && x.rec).length; return !un || confirm(un + ' photo' + (un === 1 ? '' : 's') + ' could not be stored on this phone and ' + (un === 1 ? 'is' : 'are') + ' still uploading. Keep the app open until the yellow bar goes away, or ' + (un === 1 ? 'it' : 'they') + ' will be lost.\n\nLeave this load now?'); },
+    };
   }
 
   function printPhotoRecord(a, photos) {
@@ -2138,7 +2237,7 @@
       kv('Trailer', (a.trailer_type || '') + (a.trailer_no ? ' #' + a.trailer_no : '')) + kv('Seal #', a.seal_no) + kv('Door', a.door) + kv('Driver', [a.driver_name, a.driver_phone].filter(Boolean).join(' · ') || a.contact_name) +
       kv('Checked in', a.arrived_at ? fmtStamp(a.arrived_at) : '') + kv('Done', a.done_at ? fmtStamp(a.done_at) : '') + kv('Status', STATUS[a.status]) + '</div>' +
       (photos.some((p) => p.kind === 'damage') ? '<div class="dmg-flag">DAMAGE NOTED — ' + photos.filter((p) => p.kind === 'damage').length + ' damage photo(s), outlined in red below.</div>' : '') +
-      '<div class="grid">' + photos.map((p) => '<figure class="' + (p.kind === 'damage' ? 'dmg' : '') + '"><img src="' + esc(p.print || p.url) + '"' + (p.thumb && p.print !== p.thumb ? ' data-fb="' + esc(p.thumb) + '"' : '') + ' alt=""><figcaption><b>' + esc(kindName(p.kind, a.direction)) + '</b> · ' + esc(fmtStamp(p.taken_at)) + ' · ' + esc(p.taken_by || '') + (p.note ? '<br>' + esc(p.note) : '') + '</figcaption></figure>').join('') + '</div>' +
+      '<div class="grid">' + photos.map((p) => '<figure class="' + (p.kind === 'damage' ? 'dmg' : '') + '"><img src="' + esc(p.print || p.url) + '"' + (p.thumb && p.print !== p.thumb ? ' data-fb="' + esc(p.thumb) + '"' : '') + ' alt=""><figcaption><b>' + esc(kindName(p.kind, a.direction, p.taken_at)) + '</b> · ' + esc(fmtStamp(p.taken_at)) + ' · ' + esc(p.taken_by || '') + (p.note ? '<br>' + esc(p.note) : '') + '</figcaption></figure>').join('') + '</div>' +
       '<div class="sig"><div>Verified by: ______________________________</div><div>Date: ______________</div></div>' +
       '<footer>' + esc(joinDot(siteInfo(a.site_id).address, 'Dock ' + siteInfo(a.site_id).phone)) + ' · Photos stored in the LWH dock appointment record' + (photos.some((p) => p.archived) ? ' (older photos archived to Google Drive)' : '') + '.</footer></div>' +
       // Archived photos load from Drive (needs a Google sign-in with access); if that fails, fall back to the small copy.
@@ -2149,6 +2248,10 @@
   }
 
   function photoBadge(a) {
+    const w = PQ.list.filter((x) => x.appt_id === a.id).length;   // taken on this phone, not uploaded yet
+    return photoCount(a) + (w ? '<span class="ph-badge wait">' + w + ' waiting to upload</span>' : '');
+  }
+  function photoCount(a) {
     const n = a.photos || 0;
     if (a.damage) return '<span class="ph-badge dmg" title="Damage photos on this load">' + n + ' photo' + (n === 1 ? '' : 's') + ', damage</span>';
     if (n) return '<span class="ph-badge' + (n < PHOTO_MIN && a.status === 'DONE' ? ' short' : '') + '" title="Trailer photos">' + n + ' photo' + (n === 1 ? '' : 's') + '</span>';
@@ -2801,7 +2904,7 @@
   window.addEventListener('offline', () => { $('#offline').hidden = false; });
 
   async function boot() {
-    tickClock(); setInterval(tickClock, 20000); loadWeather();
+    tickClock(); setInterval(tickClock, 20000); loadWeather(); pqStart();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
     try {
       S.cfg = await rpc('appt_public_config');

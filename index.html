@@ -13,10 +13,10 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Dock Appts">
   <link rel="preload" href="assets/fonts/inter-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="assets/css/theme.css?v=4.1.0">
-  <link rel="stylesheet" href="assets/css/app.css?v=4.1.0">
-  <link rel="stylesheet" href="assets/css/clean.css?v=4.1.0">
-  <link rel="stylesheet" href="assets/css/bold.css?v=4.1.0">
+  <link rel="stylesheet" href="assets/css/theme.css?v=4.2.0">
+  <link rel="stylesheet" href="assets/css/app.css?v=4.2.0">
+  <link rel="stylesheet" href="assets/css/clean.css?v=4.2.0">
+  <link rel="stylesheet" href="assets/css/bold.css?v=4.2.0">
 </head>
 <body>
   <div class="utility"><div class="wrap">
@@ -36,6 +36,8 @@
   <nav class="nav"><div class="wrap" id="nav"></div></nav>
 
   <div class="offline" id="offline" hidden>You're offline. Booking needs a connection.</div>
+
+  <div class="wrap"><div class="ph-wait" id="phWait" hidden></div></div>
 
   <main class="wrap" id="app"><div class="empty"><div class="spin dark"></div></div></main>
 
@@ -82,6 +84,6 @@
     window.addEventListener('online', flush);
   })();
   </script>
-  <script src="assets/js/app.js?v=4.1.0"></script>
+  <script src="assets/js/app.js?v=4.2.0"></script>
 </body>
 </html>
