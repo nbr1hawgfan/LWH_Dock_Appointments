@@ -164,7 +164,7 @@ button.tile.focus-on { outline: 0; background: var(--line-2); }
 
 .sched { background: #fff; border: 1px solid var(--line); border-radius: var(--r); }
 .sched-top { display: flex; align-items: center; gap: 12px; padding: 9px 16px; }
-.sched-top .link-btn { margin-left: auto; }
+.sched-links { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 22px; } .sched-links [hidden] { display: none; }
 .ftabs { display: flex; gap: 0; margin: 0; background: var(--line-2); border-radius: 9px; padding: 3px; }
 .ftabs button, .ftabs button.both, .ftabs button.IN, .ftabs button.OUT { background: transparent; color: var(--ink); border: 0; border-radius: 7px; font-size: 15.5px; font-weight: 600; padding: 8px 16px; min-height: 38px; }
 .ftabs button.on, .ftabs button.on.IN, .ftabs button.on.OUT { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(22,24,27,.2); }
@@ -344,7 +344,7 @@ body.tv-mode { background: #0E1012; }
   .load.q .bi { padding-right: 122px; }
   .lanes .bk-quick, .lanes.one .bk-quick, .lanes .bk-quick.door-q { grid-area: 1 / 2; align-self: end; margin: 0 12px 12px 0; min-height: 44px; min-width: 112px; font-size: 15px; background: var(--ink); color: #fff; border-radius: 8px; }
   .none-left { padding: 26px 10px; text-align: center; color: var(--ink-2); }
-  .ph-links { justify-content: center; gap: 26px; } .ph-links .link-btn { min-height: 46px; font-size: 15px; }
+  .ph-links { justify-content: center; flex-wrap: wrap; gap: 0 26px; } .ph-links .link-btn { min-height: 46px; font-size: 15px; }
 
   .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 100; background: #fff; border-top: 1px solid var(--line); display: grid; padding: 5px 8px calc(6px + env(safe-area-inset-bottom)); }
   .tabbar button { background: none; border: 0; min-height: 50px; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink-2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer; }

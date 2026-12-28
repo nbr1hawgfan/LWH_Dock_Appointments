@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '4.5.0';
+  const VERSION = '4.5.1';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -1092,12 +1092,11 @@
       '<button class="btn btn-ghost btn-sm sq" type="button" id="bNext" aria-label="Next day">›</button><button class="btn btn-ghost btn-sm" type="button" id="bToday">Today</button>' +
       '<input class="input" type="date" id="bDate" aria-label="Go to a date" value="' + d + '">' +
       '<span class="gap"></span><details class="menu" id="bMenu"><summary class="btn btn-ghost btn-sm">Print and email ▾</summary><div class="menu-list">' +
-      '<button type="button" id="bPrint">Print dock sheet</button><button type="button" id="bCheckin">Print check-in sheets</button><button type="button" id="bStage">Print load summary</button><button type="button" id="bWms">Email WMS list</button>' +
-      '<label class="switch"><input type="checkbox" id="bCan" ' + (S.team.showCancelled ? 'checked' : '') + '> Show cancelled</label></div></details>' +
+      '<button type="button" id="bPrint">Print dock sheet</button><button type="button" id="bCheckin">Print check-in sheets</button><button type="button" id="bStage">Print load summary</button><button type="button" id="bWms">Email WMS list</button></div></details>' +
       (canBook() ? '<button class="btn btn-red btn-sm" type="button" id="bBook">Book a load</button>' : '') + '</div>' +
       '<button type="button" class="glance-btn" id="bGlance"></button>' +
       '<section class="glance" aria-label="Day at a glance"><div class="gl-top"><div class="week" id="week"></div><div class="tiles" id="tiles"></div></div><div id="doors"></div></section>' +
-      '<section class="units" id="units" aria-label="Units to stage" hidden></section><section class="sched" aria-label="Schedule"><div class="sched-top"><div class="ftabs" id="ftabs"></div><button type="button" class="link-btn" id="bPast"></button></div><div id="lanes"><div class="skel" style="height:300px"></div></div></section>';
+      '<section class="units" id="units" aria-label="Units to stage" hidden></section><section class="sched" aria-label="Schedule"><div class="sched-top"><div class="ftabs" id="ftabs"></div><span class="sched-links"><button type="button" class="link-btn" data-can hidden></button><button type="button" class="link-btn" id="bPast"></button></span></div><div id="lanes"><div class="skel" style="height:300px"></div></div></section>';
     document.body.classList.toggle('gl-open', !!S.team.glance);
     $('#bGlance').onclick = () => { S.team.glance = !S.team.glance; document.body.classList.toggle('gl-open', S.team.glance); renderBoard(); };
     $('#bPast').onclick = () => { S.team.showPast = !S.team.showPast; renderBoard(); };
@@ -1107,7 +1106,6 @@
     $('#bPrev').onclick = () => move(-1); $('#bNext').onclick = () => move(1);
     $('#bToday').onclick = () => { S.team.date = ctNow().date; vBoard(); };
     $('#bDate').onchange = (e) => { if (e.target.value) { S.team.date = e.target.value; vBoard(); } };
-    $('#bCan').onchange = (e) => { S.team.showCancelled = e.target.checked; renderBoard(); };
     const bb = $('#bBook'); if (bb) bb.onclick = () => teamBookModal({ date: S.team.date });
     $('#bWms').onclick = () => wmsModal(S.team.date);
     $('#bCheckin').onclick = () => printCheckinSheet(S.team.date, ((S.team.data && S.team.data.appointments) || []).filter((a) => a.local_date === S.team.date));
@@ -1170,13 +1168,19 @@
     const blocks = R.blocks.filter((b) => b.date === d);
     const shown = S.team.showCancelled ? day : live;
     const times = (h && h.is_open) ? daySlots(st, h) : [];
+    // v4.5.1 — cancelled loads: a link on the board itself (PC: above the schedule, phones: under the loads), only when the day has some
+    const nCan = day.filter((a) => a.status === 'CANCELLED' && (!focus || a.direction === focus)).length;
+    const canTxt = (S.team.showCancelled ? 'Hide ' : 'Show ') + nCan + ' cancelled load' + (nCan === 1 ? '' : 's');
+    const canPh = nCan ? '<button type="button" class="link-btn" data-can>' + canTxt + '</button>' : '';
+    const wireCan = () => { const top = $('.sched-links [data-can]'); top.hidden = !nCan; top.textContent = canTxt; $$('.sched [data-can]').forEach((b) => b.onclick = () => { S.team.showCancelled = !S.team.showCancelled; renderBoard(); }); };
     const brks = (st.breaks || []).map((b) => ({ s: toMin(b.start), e: toMin(b.end), label: b.label || 'Break' }));
     // appointments outside the grid (old interval / forced / weekend) still get a row
     shown.filter((a) => !focus || a.direction === focus).forEach((a) => { const m = toMin(a.local_time); if (!times.some((t) => m >= t && m < t + iv)) times.push(m); });
     times.sort((x, y) => x - y);
     if (!times.length) {
       $('#bPast').hidden = true;
-      $('#lanes').innerHTML = '<div class="empty">The dock is closed this day.' + (canEdit() ? ' Change hours in Settings, or book with an override.' : '') + '</div>' + blockListHtml(blocks);
+      $('#lanes').innerHTML = '<div class="empty">The dock is closed this day.' + (canEdit() ? ' Change hours in Settings, or book with an override.' : '') + '</div>' + (canPh ? '<div class="ph-links ph-only">' + canPh + '</div>' : '') + blockListHtml(blocks);
+      wireCan();
       return;
     }
     const nowRow = d === now.date ? times.filter((t) => t <= now.min).pop() : null;
@@ -1205,7 +1209,8 @@
       '<div class="lr lhead"><div class="lh">Time</div>' + dirs.map((x) => '<div class="lh ' + x.toLowerCase() + '">' + (x === 'IN' ? '↓ ' : '↑ ') + DIRNAME[x] + '</div>').join('') + '</div>' +
       (nLeft ? '' : '<div class="ph-only none-left">' + (inView.length ? 'Every load is finished.' : 'No loads booked.') + '</div>') + body +
       '<div class="ph-links ph-only">' + (nDone ? '<button type="button" class="link-btn" id="bDone">' + (S.team.showDone ? 'Hide' : 'Show') + ' ' + nDone + ' finished load' + (nDone === 1 ? '' : 's') + '</button>' : '') +
-        (canBook() && d >= today ? '<button type="button" class="link-btn" id="bOpen">' + (S.team.showOpen ? 'Hide' : 'Show') + ' open times</button>' : '') + '</div></div>' + blockListHtml(blocks);
+        (canBook() && d >= today ? '<button type="button" class="link-btn" id="bOpen">' + (S.team.showOpen ? 'Hide' : 'Show') + ' open times</button>' : '') + canPh + '</div></div>' + blockListHtml(blocks);
+    wireCan();
     $('#bPast').hidden = !nPast;
     $('#bPast').textContent = (S.team.showPast ? 'Hide ' : 'Show ') + nPast + ' past open time' + (nPast === 1 ? '' : 's');
     const bd = $('#bDone'); if (bd) bd.onclick = () => { S.team.showDone = !S.team.showDone; renderBoard(); };
