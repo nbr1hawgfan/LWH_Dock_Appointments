@@ -584,4 +584,4 @@ select.input option:disabled { color: #9A9A9A; }
 .pp-load:hover { background: var(--in-tint); }
 
 /* v2.12.0 — scheduler role: LWH-only controls */
-body.sched .lwh-only, body.sched #bWms, body.sched #cdWms { display: none; }
+body.role-sched .lwh-only, body.role-sched #bWms, body.role-sched #cdWms { display: none; }

@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '4.5.1';
+  const VERSION = '4.5.2';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -208,7 +208,7 @@
   const LWH_ONLY = ['people', 'blocks', 'settings'];
   function renderChrome() {
     const nav = $('#nav');
-    document.body.classList.toggle('sched', isSched());   // hides Override, door and WMS email controls (the server refuses them too)
+    document.body.classList.toggle('role-sched', isSched());   // hides Override, door and WMS email controls (the server refuses them too)
     const items = teamMode()
       ? [['board', 'Dock Board'], ['ask', 'Ask'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['tbatch', 'Book Several'], ['search', 'Search'], ['stats', 'Performance'],
           ['people', 'Who\'s Booking'], ['blocks', 'Block Time'], ['settings', 'Settings'], ['tvopen', 'Dock TV ↗']]

@@ -3,7 +3,7 @@
    Server: appt_dock_* functions (supabase/migrations/20261227_appt_dock_role.sql). Photos and camera: ../assets/js/photos.js. */
 (function () {
   'use strict';
-  const VERSION = '4.5.1', SB = 'https://tjivcqxnkftujceumdtx.supabase.co', KEY = 'sb_publishable_PYlWSW6-Gi-QZl91IXUq0Q_W5mO3sDT';
+  const VERSION = '4.5.2', SB = 'https://tjivcqxnkftujceumdtx.supabase.co', KEY = 'sb_publishable_PYlWSW6-Gi-QZl91IXUq0Q_W5mO3sDT';
   const BACK = 7, AHEAD = 14, SOON = 4;      // days kept on the phone behind and ahead; how far "Coming up" reaches
   const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
