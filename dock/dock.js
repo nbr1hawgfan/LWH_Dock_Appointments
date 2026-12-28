@@ -3,7 +3,7 @@
    Server: appt_dock_* functions (supabase/migrations/20261227_appt_dock_role.sql). Photos and camera: ../assets/js/photos.js. */
 (function () {
   'use strict';
-  const VERSION = '4.4.0', SB = 'https://tjivcqxnkftujceumdtx.supabase.co', KEY = 'sb_publishable_PYlWSW6-Gi-QZl91IXUq0Q_W5mO3sDT';
+  const VERSION = '4.5.0', SB = 'https://tjivcqxnkftujceumdtx.supabase.co', KEY = 'sb_publishable_PYlWSW6-Gi-QZl91IXUq0Q_W5mO3sDT';
   const BACK = 7, AHEAD = 14, SOON = 4;      // days kept on the phone behind and ahead; how far "Coming up" reaches
   const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -42,7 +42,7 @@
     if (r && r.error === 'signed_out') { if (me && me.token === tok) signedOut(); throw new Error('signed_out'); }
     return r;
   }
-  function signedOut(quiet) { me = null; LS.del('s'); LS.del('c'); D = null; more = {}; if (camera) camera.close(); hideLoad(); if (!quiet) toast('Please sign in again.', true); login(); }
+  function signedOut(quiet) { me = null; LS.del('s'); LS.del('c'); D = null; more = {}; if (camera) camera.close(); hideLoad(); hideAsk(); if (!quiet) toast('Please sign in again.', true); login(); }
 
   const carrierOf = (a) => draftOf(a, 'actual_carrier') || a.carrier_name;
   const P = window.LWHPhotos({ fn: SB + '/functions/v1/dock-photos', db: 'lwhdock_photos', token: () => (me ? me.token : null), esc, toast, modal, busy, fmtStamp: stampT, carrierOf, signedOut, login: () => login(), saved: () => refresh() });
@@ -127,9 +127,9 @@
   function shell() {
     const s = D.sites || [];
     $('#app').innerHTML = '<header class="top"><div class="bar"><img src="../assets/img/logo.png" alt="Logistics Warehouse"><span class="sp">Dock</span>' + (s.length > 1 ? '<select id="site" aria-label="Building">' + s.map((x) => '<option value="' + x.id + '"' + (x.id === D.site_id ? ' selected' : '') + '>' + esc(x.short) + '</option>').join('') + '</select>' : '') + '<button type="button" class="me" id="me">' + esc(me.name) + '</button></div>' +
-      '<label class="find"><input class="input" id="q" type="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="PO, load, carrier or trailer" aria-label="Find a load"></label></header><div class="net" id="net" hidden></div><div id="nav"></div><div class="list" id="list"></div>';
+      '<label class="find"><input class="input" id="q" type="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="PO, load, carrier or trailer" aria-label="Find a load">' + (window.DockAsk ? '<button type="button" class="ask-b" id="askB">Ask</button>' : '') + '</label></header><div class="net" id="net" hidden></div><div id="nav"></div><div class="list" id="list"></div>';
     $('#q').value = view.q; if ($('#site')) $('#site').onchange = (e) => { LS.set('site', +e.target.value); D.site_id = +e.target.value; more = {}; hits = []; const wait = asking || Promise.resolve(); $('#list').innerHTML = '<p class="none">Loading…</p>'; wait.then(refresh); track('dock_site'); };
-    $('#me').onclick = menu; $('#q').oninput = (e) => { view.q = e.target.value; find(); list(); };
+    $('#me').onclick = menu; if ($('#askB')) $('#askB').onclick = (e) => { e.preventDefault(); openAsk(); }; $('#q').oninput = (e) => { view.q = e.target.value; find(); list(); };
   }
   let findT = null, searching = false;
   function find() {
@@ -156,6 +156,26 @@
     if (d.id) openLoad(+d.id); else if (d.fold) { view.open[d.fold] = !view.open[d.fold]; list(); } else if (d.dir !== undefined) { view.dir = d.dir; list(); } else if (d.d) goDay(d.d === '0' ? today() : add(view.date || today(), +d.d));
   });
   $('#app').addEventListener('change', (e) => { if (e.target.id === 'day' && e.target.value) { const v = e.target.value; e.target.blur(); goDay(v); } });
+  /* ---------- Ask (../assets/js/ask.js): typed or spoken questions, answered from the loads on this phone. Reads only. ---------- */
+  const askBox = $('#ask'); let extra = { at: 0, list_at: null };
+  const askOpen = () => !!askBox && !askBox.hidden;
+  function openAsk() {
+    if (!askBox || !D || askOpen()) return; askBox.hidden = false; document.body.classList.add('ask-on'); history.pushState({ ask: 1 }, ''); track('dock_ask');
+    askBox.innerHTML = '<div class="lh"><button type="button" class="back" id="askX">‹ Back</button><div><h1>Ask</h1><small>Tap, type or speak</small></div></div><div class="lb"><div id="askHost"></div></div>';
+    $('#askX').onclick = leave;
+    DockAsk.mount({
+      host: $('#askHost'), key: 'lwhdock_', track, pic: (u) => LoadUnits.pic(u), open: (id) => openLoad(id),
+      load: async () => {
+        const slow = new Promise((ok) => setTimeout(ok, 6000)); await Promise.race([refresh(), slow]); if (!me || !D) throw new Error('signed_out');
+        if (!stale && Date.now() - extra.at > 600000) { const x = await Promise.race([rpc('appt_ask_extra', { p_token: me.token, p_site: D.site_id, p_from: today(), p_to: today() }).catch(() => null), slow]); if (x && x.ok) extra = { at: Date.now(), list_at: x.list_at }; }
+        const n = ct(), s = (D.sites || []).find((x) => x.id === D.site_id) || {}, old = stale || Date.now() - new Date(D.at) > 60000;
+        return { loads: pool().filter((a) => a.site_id === D.site_id).map((a) => { const l = live(a), kinds = {}; kindsOf(a).forEach((k) => { kinds[k] = (kinds[k] || 0) + 1; }); return Object.assign(l, { carrier: carrierOf(a), kinds }); }), today: n.date, min: n.min, from: add(n.date, -BACK), to: add(n.date, AHEAD), listAt: extra.list_at, now: new Date(),
+          doors: [...new Set((s.doors_in + ',' + s.doors_out).split(',').map((x) => x.trim()).filter(Boolean))].sort((a, b) => a - b), stale: old, asOf: ct(new Date(D.at)).date === n.date ? clock(D.at) : stampT(D.at) };
+      },
+    });
+  }
+  function hideAsk() { if (!askOpen()) return; DockAsk.stop(); askBox.hidden = true; askBox.innerHTML = ''; document.body.classList.remove('ask-on'); }
+
   function menu() {
     const n = PQ.list.length, m = modal('Signed in as ' + me.name, '<div class="stack">' + (n ? '<p style="margin:0">' + plural(n, 'photo') + ' still uploading. Wait for ' + (n === 1 ? 'it' : 'them') + ' before switching, so the right name goes on ' + (n === 1 ? 'it' : 'them') + '.</p>' : '') + '<button type="button" class="btn btn-black" id="mOut">Switch person or sign out</button>' + (me.role === 'admin' ? '<a class="btn" href="../?view=board">Open the full app</a>' : '') + '<button type="button" class="btn" id="mX">Close</button><small>Version ' + VERSION + '</small></div>');
     $('#mX').onclick = m.close; $('#mOut').onclick = async () => { if (n && !confirm(plural(n, 'photo') + ' not uploaded yet. Sign out anyway? They stay on this phone and upload under the next person\'s name.')) return; m.close(); const t = me.token; signedOut(true); try { await rpc('appt_admin_logout', { p_token: t }); } catch (e) { /* it expires by itself */ } };
@@ -182,13 +202,13 @@
   let L = null, camera = null;   // L: { id, photos, loaded, pickDoor, seen }
   const box = $('#load');
   function openLoad(id) {
-    if (!get(id)) return; L = { id, photos: [], loaded: false, pickDoor: false }; document.body.classList.add('lock'); box.hidden = false; box.innerHTML = ''; draw(); history.pushState({ load: id }, ''); track('dock_load');
+    if (!get(id)) return; if (window.DockAsk) DockAsk.stop(); L = { id, photos: [], loaded: false, pickDoor: false }; document.body.classList.add('lock'); box.hidden = false; box.innerHTML = ''; draw(); history.pushState({ load: id }, ''); track('dock_load');
     P.PQ.view = (x, photo) => { if (!L) return; if (photo && x.appt_id === L.id && !L.photos.some((p) => p.id === photo.id)) L.photos.push(photo); drawPhotos(); };
     loadPhotos();
   }
   async function loadPhotos() { const l = L; try { const r = await P.photoApi({ action: 'list', appt_id: l.id }); if (r.ok && L === l) { l.photos = r.photos.concat(l.photos.filter((p) => !r.photos.some((x) => x.id === p.id))); l.loaded = true; drawPhotos(); } } catch (e) { if (L === l) drawPhotos(); } }
   function hideLoad() { if (!L) return; L = null; P.PQ.view = null; box.hidden = true; box.innerHTML = ''; document.body.classList.remove('lock'); }
-  window.addEventListener('popstate', () => { if (camera) { camera.close(); history.pushState({ load: L && L.id }, ''); return; } const a = document.activeElement; if (a && a.blur) a.blur(); hideLoad(); if (me) list(); });
+  window.addEventListener('popstate', () => { if (camera) { camera.close(); history.pushState({ load: L && L.id }, ''); return; } if (!L && askOpen()) { hideAsk(); if (me) list(); return; } const a = document.activeElement; if (a && a.blur) a.blur(); hideLoad(); if (me) list(); });
   const leave = () => history.back();
   const typing = () => { const a = document.activeElement; return a && box.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName); };
   function sync() { const a = get(L.id); if (a && JSON.stringify(a) !== L.seen && !camera && !typing()) draw(); }
@@ -275,6 +295,6 @@
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && me) refresh(); }); window.addEventListener('online', () => { if (me) refresh(); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  if (history.state && history.state.load) history.replaceState(null, '');
+  if (history.state && (history.state.load || history.state.ask)) history.replaceState(null, '');
   P.pqStart(); if (me) start(); else login();
 })();

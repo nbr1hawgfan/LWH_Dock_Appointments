@@ -50,6 +50,15 @@ Both run every minute. The mailer key is `appt_settings.gas_key` in Supabase. Af
 - Drive month folders older than `DRIVE_KEEP_MONTHS` (36) go to Drive trash. Set it to 0 to keep them forever.
 - One-time setup: paste the updated `gas/Code.gs` into the CALENDAR project and run **`setupArchive()`** (it asks for Drive permission the first time).
 
+## Ask (v4.5.0)
+**Ask** tab in the full app (team only) and an **Ask** button at the top of the dock app: type, tap or speak a question ("How many inbound today?", "What's left to stage?", "Is 801360256 here yet?").
+- `assets/js/ask.js` + `assets/css/ask.css`, shared by both apps. **It only reads**: nothing in it can check in, move or change a load. No AI service and no cost; it matches words it knows (`answer()` is plain logic, testable in Node). Speech uses the browser's own speech-to-text.
+- Every answer says how the question was read. Unit answers name ArcBest's order list date, loads with no unit list, and the look-alike model that was not counted. California-only units are called out.
+- Units to stage follows the Dock Board's rule: that day's outbound loads that are booked or checked in, not at a door.
+- Dates covered: full app 14 days back and ahead; dock app 7 back, 14 ahead.
+- Questions it could not answer are in the usage log as `ask miss: ...`. Add the wording to `ask.js`.
+- One read-only database function: `appt_ask_extra` (order list date, photo kinds). **Rollback:** revert this commit; the function can stay.
+
 ## Dock app: schedule.logisticswarehouse.net/dock/ (v4.4.0)
 A phone app for the crew: check in, doors, truck details, photos, Done. No booking, moving, cancelling, reports or settings. Folder `dock/`, installs as its own app (**LWH Dock**; keep `"id": "/dock/"` in its manifest).
 - **Logins:** Settings > Team users > Access **Dock**. Give each person their own name and PIN so photos and check-ins carry the right name. Admins can use it too. A Dock login does not work in the full app: `appt_admin_of()` ignores it, and only `appt_dock_*` functions and `dock-photos` accept it (`supabase/migrations/20261227_appt_dock_role.sql`).

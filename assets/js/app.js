@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '4.4.0';
+  const VERSION = '4.5.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -210,7 +210,7 @@
     const nav = $('#nav');
     document.body.classList.toggle('sched', isSched());   // hides Override, door and WMS email controls (the server refuses them too)
     const items = teamMode()
-      ? [['board', 'Dock Board'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['tbatch', 'Book Several'], ['search', 'Search'], ['stats', 'Performance'],
+      ? [['board', 'Dock Board'], ['ask', 'Ask'], ['calendar', 'Calendar'], ['shipments', 'Shipments'], ['tbook', 'Book'], ['tbatch', 'Book Several'], ['search', 'Search'], ['stats', 'Performance'],
           ['people', 'Who\'s Booking'], ['blocks', 'Block Time'], ['settings', 'Settings'], ['tvopen', 'Dock TV ↗']]
           .filter(([v]) => (v === 'people' ? LS.get('team_shared', null) === false : true) && !(isSched() && LWH_ONLY.includes(v)))
       : [['home', 'Home'], ['book', 'Book'], ['mine', 'My Appointments'], ['find', 'Find']];
@@ -236,20 +236,20 @@
     }
   }
   // v3.0.0 — phones: Board / Book / Search / More along the bottom for the team (the top menu is hidden there)
-  const TAB_ICO = { board: '<path d="M4 6h16M4 12h16M4 18h16"/>', tbook: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="4"/>' };
+  const TAB_ICO = { board: '<path d="M4 6h16M4 12h16M4 18h16"/>', ask: '<path d="M4 5h16v11H10l-5 4v-4H4z" stroke-linejoin="round"/>', tbook: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="4"/>' };
   function renderTabbar(items, links) {
     let t = $('#tabbar');
     document.body.classList.toggle('team', teamMode());
     if (!teamMode()) { if (t) t.remove(); return; }
     if (!t) { t = document.createElement('nav'); t.id = 'tabbar'; t.className = 'tabbar'; t.setAttribute('aria-label', 'Menu'); document.body.appendChild(t); }
-    const main = [['board', 'Board']].concat(S.team.role === 'viewer' ? [] : [['tbook', 'Book']], [['search', 'Search'], ['more', 'More']]);
+    const main = [['board', 'Board'], ['ask', 'Ask']].concat(S.team.role === 'viewer' ? [] : [['tbook', 'Book']], [['search', 'Search'], ['more', 'More']]);
     const on = main.some(([v]) => v === S.view) ? S.view : 'more';
     t.innerHTML = main.map(([v, l]) => '<button type="button" data-v="' + v + '" class="' + (v === on ? 'on' : '') + '"' + (v === on ? ' aria-current="page"' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true">' + TAB_ICO[v] + '</svg>' + l + '</button>').join('');
     t.style.gridTemplateColumns = 'repeat(' + main.length + ', minmax(0, 1fr))';
     $$('button', t).forEach((b) => b.onclick = () => (b.dataset.v === 'more' ? moreMenu(items, links) : go(b.dataset.v)));
   }
   function moreMenu(items, links) {
-    const m = modal('More', '<div class="more-list">' + items.filter(([v]) => !['board', 'tbook', 'search'].includes(v)).map(([v, l]) => '<button type="button" data-v="' + v + '"' + (S.view === v ? ' class="on"' : '') + '>' + l + '</button>').join('') +
+    const m = modal('More', '<div class="more-list">' + items.filter(([v]) => !['board', 'ask', 'tbook', 'search'].includes(v)).map(([v, l]) => '<button type="button" data-v="' + v + '"' + (S.view === v ? ' class="on"' : '') + '>' + l + '</button>').join('') +
       links.filter((x) => x && /^https:\/\//.test(x.url || '')).map((x) => '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.label || 'App') + ' ↗</a>').join('') +
       (canEdit() ? '<a href="dock/">Dock app</a>' : '') + '<button type="button" data-v="logout">Sign out</button></div>');
     $$('[data-v]', m.el).forEach((b) => b.onclick = () => { m.close(); go(b.dataset.v); });
@@ -266,9 +266,10 @@
     if (v === 'tvopen') { window.open(location.pathname + '?view=tv', '_blank'); return; }
     if (v === 'book' && !(opts && opts.keep)) S.book = null;
     S.view = v;
+    if (window.DockAsk) DockAsk.stop();   // stop listening or talking when leaving Ask
     dirTheme('');
     // v2.3.0 — wide-screen layout for the LWH team screens (CSS only applies on screens 1280px and wider; phones unchanged)
-    document.body.classList.toggle('team-wide', teamMode() && ['board', 'tbook', 'tbatch', 'calendar', 'shipments', 'search', 'people', 'blocks', 'settings', 'stats'].includes(v));
+    document.body.classList.toggle('team-wide', teamMode() && ['board', 'ask', 'tbook', 'tbatch', 'calendar', 'shipments', 'search', 'people', 'blocks', 'settings', 'stats'].includes(v));
     document.body.classList.toggle('view-home', v === 'home');
     document.body.classList.toggle('view-board', teamMode() && (v === 'board' || v === 'tbook'));
     usageScreen(v);
@@ -280,7 +281,7 @@
     history.replaceState(null, '', u.pathname + u.search);
     renderChrome();
     window.scrollTo(0, 0);
-    const R = { home: vHome, book: vBook, details: vDetails, done: vDone, mine: vMine, find: vFind, manage: vManage, login: vLogin, batch: vBatch, tbatch: vBatch, board: vBoard, calendar: vCalendar, shipments: vShipments, tbook: () => teamBookModal({}), search: vSearch, people: vPeople, blocks: vBlocks, settings: vSettings, stats: vStats, tv: vTV }[v];
+    const R = { home: vHome, book: vBook, details: vDetails, done: vDone, mine: vMine, find: vFind, manage: vManage, login: vLogin, batch: vBatch, tbatch: vBatch, board: vBoard, calendar: vCalendar, shipments: vShipments, tbook: () => teamBookModal({}), ask: vAsk, search: vSearch, people: vPeople, blocks: vBlocks, settings: vSettings, stats: vStats, tv: vTV }[v];
     if (v === 'tbook') { S.view = 'board'; renderChrome(); vBoard(); teamBookModal({}); return; }
     (R || vHome)();
   }
@@ -1401,7 +1402,7 @@
     const only = $('#qOnly', m.el); if (only) only.onclick = () => save({ status: 'ARRIVED' }, carrierOf(a) + ' checked in.');
   }
 
-  function findAppt(id) { return (S.team.data && S.team.data.appointments.find((a) => a.id === id)) || (S.team.cal && S.team.cal.appointments.find((a) => a.id === id)) || (S.team.search || []).find((a) => a.id === id); }
+  function findAppt(id) { return (S.team.data && S.team.data.appointments.find((a) => a.id === id)) || (S.team.cal && S.team.cal.appointments.find((a) => a.id === id)) || (S.team.search || []).find((a) => a.id === id) || ((S.team.ask && S.team.ask.appointments) || []).find((a) => a.id === id); }
   const refreshCurrent = (q) => (S.view === 'calendar' ? loadCal() : S.view === 'shipments' ? loadShipments() : refreshBoard(q));
   function doorOptions(dir, cur) {
     const st = S.team.data ? S.team.data.settings : null;
@@ -2437,6 +2438,27 @@
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
+  // v4.5.0 — Ask: typed or spoken questions about loads, doors and units to stage (assets/js/ask.js). Reads only.
+  function vAsk() {
+    if (!window.DockAsk) { app().innerHTML = '<div class="empty">Ask didn\'t load. Refresh the page and try again.</div>'; return; }
+    app().innerHTML = '<div class="page-head"><div><h1>Ask</h1><p>Type, tap or speak a question about the dock.</p></div></div><div id="askBox"></div>';
+    const site = teamSite(); let last = null, when = 0;
+    DockAsk.mount({
+      host: $('#askBox'), key: 'lwhappt_', track: window.lwhTrack, pic: (u) => (window.LoadUnits ? LoadUnits.pic(u) : ''), open: (id) => apptModal(id),
+      load: async () => {
+        const now = ctNow(), from = addDays(now.date, -14), to = addDays(now.date, 14);
+        if (!last || Date.now() - when > 15000) {
+          const [r, x] = await Promise.all([trpc('appt_admin_board', { p_from: from, p_to: to }), rpc('appt_ask_extra', { p_token: S.team.token, p_site: site, p_from: from, p_to: to }).catch(() => null)]);
+          if (!r.ok) throw new Error(r.message);
+          last = { r, x: x && x.ok ? x : null }; when = Date.now(); S.team.ask = r; if (!S.team.data) S.team.data = r;
+        }
+        const { r, x } = last, st = r.settings, split = (v) => String(v || '').split(',').map((z) => z.trim()).filter(Boolean);
+        return { loads: r.appointments.map((a) => Object.assign({}, a, { carrier: carrierOf(a), kinds: (x && x.kinds[a.id]) || {} })), noKinds: !x, today: now.date, min: now.min, from, to, listAt: x && x.list_at, now: new Date(when),
+          doors: [...new Set(split(st.doors_in).concat(split(st.doors_out)))].sort((p, q) => p.localeCompare(q, 'en', { numeric: true })), asOf: fmtT(fromMin(now.min)) };
+      },
+    });
+    if (!isPhone()) $('.ask-in').focus();
+  }
   function vSearch() {
     app().innerHTML = '<div class="page-head"><div><h1>Search</h1><p>Confirmation #, PO/BOL, carrier, SCAC, email or trailer #.</p></div></div>' +
       '<input class="input big" id="sq" placeholder="Search…" autocomplete="off" style="margin-bottom:14px"><div class="card"><div class="card-body flush" id="sres"><div class="empty">Type at least 2 characters.</div></div></div>' +
@@ -2791,7 +2813,7 @@
     if (q.get('c') && q.get('k')) return openManage(q.get('c'), q.get('k'));
     if (q.get('c')) { const m = LS.get('mine', []).find((x) => x.c === q.get('c').toUpperCase()); if (m) return openManage(m.c, m.k); }
     const v = q.get('view');
-    if (teamMode()) return go(['board', 'calendar', 'shipments', 'search', 'people', 'blocks', 'settings', 'stats', 'tv'].includes(v) ? v : 'board');
+    if (teamMode()) return go(['board', 'ask', 'calendar', 'shipments', 'search', 'people', 'blocks', 'settings', 'stats', 'tv'].includes(v) ? v : 'board');
     if (v === 'tv') S.afterLogin = 'tv';
     if (v === 'board' || v === 'team' || v === 'tv') return go('login');
     go(['book', 'mine', 'find'].includes(v) ? v : 'home');

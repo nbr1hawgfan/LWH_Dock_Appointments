@@ -60,3 +60,7 @@ details summary::-webkit-details-marker { display: none; } details summary::afte
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 body.cam-on .toasts { display: none; }
 @media (max-width: 350px) { .bar .sp { visibility: hidden; } }
+
+/* Ask */
+.find { display: flex; gap: 8px; } .find input { flex: 1; min-width: 0; } .ask-b { flex: none; min-width: 76px; min-height: 48px; border-radius: 8px; background: var(--red); color: #fff; font-weight: 700; font-size: 18px; }
+.ask-pg { position: fixed; inset: 0; z-index: 30; background: var(--page); display: flex; flex-direction: column; } body.ask-on { overflow: hidden; }
