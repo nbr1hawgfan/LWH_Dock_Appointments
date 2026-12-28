@@ -2,7 +2,7 @@
    Data: Supabase (LWH Companion project, appt_* RPCs). Email: GAS mailer reads appt_outbox. */
 (() => {
   'use strict';
-  const VERSION = '4.5.2';
+  const VERSION = '4.6.0';
   const SB = 'https://tjivcqxnkftujceumdtx.supabase.co';
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqaXZjcXhua2Z0dWpjZXVtZHR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4OTE5NDMsImV4cCI6MjEwMDQ2Nzk0M30.GzDc-_u92jvAHq7eG1X-1cet5Av9qF3ZDEVJMRKEP0E';
   const WX = { lat: 35.333, lon: -94.300, name: 'Fort Smith' };
@@ -339,7 +339,7 @@
   async function vBatch() {
     const T = teamMode();
     if (T && !canBook()) { app().innerHTML = '<div class="note bad">View-only users cannot book.</div>'; return; }
-    const p = T ? LS.get('team_batch_info', {}) : LS.get('profile', {});
+    const p = T ? Object.assign(LS.get('team_batch_info', {}), isSched() ? schedContact() : {}) : LS.get('profile', {});
     if (S.batch && S.batch.team !== T) S.batch = null;
     if (!S.batch) S.batch = { team: T, force: false, dir: p.last_dir || 'OUT', date: null, days: [], rows: [], results: null, f: { carrier_name: p.carrier_name || '', scac: p.scac || '', contact_name: p.contact_name || '', phone: p.phone || '', email: p.email || '' } };
     const B = S.batch;
@@ -531,6 +531,7 @@
         trailer_type: BATCH_TRAILER, rows: rows.map((x) => ({ ref_no: x.ref, start: x.start, trailer_no: x.trailer, actual_carrier: x.carrier || '' })) };
       const r = T ? await trpc('appt_admin_book_batch', { p: body, p_force: !!B.force }) : await rpc('appt_book_batch', { p: body });
       if (!r.ok) { err.innerHTML = '<div class="note bad" style="margin-top:12px">' + esc(r.message) + '</div>'; return; }
+      if (T) keepSchedContact(f);
       if (T) LS.set('team_batch_info', { carrier_name: f.carrier_name, scac: f.scac, contact_name: f.contact_name, phone: f.phone, email: f.email, last_dir: B.dir });
       else LS.set('profile', Object.assign(LS.get('profile', {}), { carrier_name: f.carrier_name, scac: f.scac, contact_name: f.contact_name, phone: f.phone, email: f.email, trailer_type: BATCH_TRAILER, last_dir: B.dir }));
       const res = r.results || [];
@@ -1078,6 +1079,10 @@
   const canEdit = () => S.team.role === 'admin';
   const isSched = () => teamMode() && S.team.role === 'scheduler';
   const canBook = () => canEdit() || isSched();
+  // v4.6.0 — schedulers book as themselves, so their name, phone and email are kept on this computer from the last booking
+  // (left to the browser, it offered a personal email and phone). LWH admins book for many carriers, so theirs is never kept.
+  const schedContact = () => { const i = isSched() ? LS.get('sched_contact', null) || LS.get('team_batch_info', null) || {} : {}; return { contact_name: i.contact_name || '', phone: i.phone || '', email: i.email || '' }; };
+  const keepSchedContact = (f) => { if (isSched() && (f.contact_name || f.phone || f.email)) LS.set('sched_contact', { contact_name: f.contact_name, phone: f.phone, email: f.email }); };
   // real trucking company (entered by LWH at check-in) vs. the name on the booking (often a broker)
   const carrierOf = (a) => a.actual_carrier || a.carrier_name;
   const carrierLong = (a) => a.actual_carrier && a.actual_carrier.toLowerCase() !== String(a.carrier_name || '').toLowerCase() ? a.actual_carrier + ' (booked by ' + a.carrier_name + ')' : a.carrier_name;
@@ -1675,16 +1680,20 @@
       '<div class="row-2 keep2"><div class="field"><label for="tbDate">Date</label><input class="input" type="date" id="tbDate" value="' + date + '"></div><div class="field"><label for="tbTime">Time *</label><select class="input" id="tbTime"></select></div></div><div id="tbNote"></div>' +
       '<details class="more-d"' + (isPhone() ? '' : ' open') + '><summary><b>More details</b><span>Contact, email, trucking company, notes</span></summary>' +
       '<div class="row-2"><div class="field"><label for="tb_actual_carrier">Trucking company, if booked by a broker</label><input class="input" id="tb_actual_carrier" autocapitalize="words" autocomplete="off" autocorrect="off" spellcheck="false"></div><div class="field"><label for="tb_scac">SCAC / MC</label><input class="input" id="tb_scac" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"></div></div>' +
+      '<div class="note good" id="tbKept" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" hidden><div style="flex:1">Contact, phone and email are filled in from your last booking on this device.</div><button class="btn btn-sm btn-ghost" type="button" id="tbKeptX">Clear</button></div>' +
       '<div class="row-2"><div class="field"><label for="tb_contact_name">Contact</label><input class="input" id="tb_contact_name" autocapitalize="words" autocomplete="off" autocorrect="off" spellcheck="false"></div><div class="field"><label for="tb_phone">Phone</label><input class="input" id="tb_phone" type="tel" inputmode="tel" autocomplete="off"></div></div>' +
       '<div class="field"><label for="tb_email">Carrier email (gets the confirmation)</label><input class="input" id="tb_email" type="email" inputmode="email" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></div>' +
       '<div class="field"><label for="tb_team_notes">Team notes</label><input class="input" id="tb_team_notes" autocomplete="off"></div>' +
       '<label class="switch lwh-only"><input type="checkbox" id="tbForce"> Override (allow full, blocked or short-notice times)</label></details>',
     '<button class="btn btn-ghost" type="button" id="tbX">Close</button><button class="btn btn-red" type="button" id="tbGo">Book</button>', true);
     let d0 = dir;
+    const kept = schedContact(), keptOn = (on) => { $('#tbKept').hidden = !on; $('#tbKept').style.display = on ? 'flex' : 'none'; };
+    Object.keys(kept).forEach((k) => { $('#tb_' + k).value = kept[k]; }); keptOn(Object.values(kept).some(Boolean));
+    $('#tbKeptX').onclick = () => { LS.set('sched_contact', {}); Object.keys(kept).forEach((k) => { $('#tb_' + k).value = ''; }); keptOn(false); $('#tb_contact_name').focus(); };
     const tt = teamTimes({ sel: '#tbTime', note: '#tbNote', force: '#tbForce', dir: () => d0, date: () => $('#tbDate').value, setDate: (d) => { $('#tbDate').value = d; } });
     const load = () => tt.load(o.t);
     $('#tbMany').onclick = () => { const v = (k) => $('#tb_' + k).value.trim(), ref = v('ref_no'); S.batch = batchFrom(d0, $('#tbDate').value, { carrier_name: v('carrier_name'), scac: v('scac'), contact_name: v('contact_name'), phone: v('phone'), email: v('email') }, true);
-      const bi = LS.get('team_batch_info', {}); Object.keys(S.batch.f).forEach((k) => { if (!S.batch.f[k]) S.batch.f[k] = bi[k] || ''; });
+      const bi = Object.assign(LS.get('team_batch_info', {}), isSched() ? schedContact() : {}); Object.keys(S.batch.f).forEach((k) => { if (!S.batch.f[k]) S.batch.f[k] = bi[k] || ''; });
       if (ref) S.batch.rows = [Object.assign(newRow(), { ref: d0 === 'OUT' ? ref.replace(/\D/g, '').slice(0, 9) : ref, carrier: v('actual_carrier') }), newRow(), newRow()];
       m.close(); go('tbatch'); };
     // outbound order numbers are 9 digits, so phones show the number pad; inbound POs can have letters
@@ -1717,7 +1726,7 @@
       try {
         const r = await trpc('appt_admin_book', { p, p_force: $('#tbForce').checked });
         if (!r.ok) { refusal($('#tbNote'), overrideTip(r), { dir: d0, after: p.start, team: true, use: tt.use, open: (c) => openTeamLoad(c, p.ref_no) }); $('#tbNote').scrollIntoView({ block: 'center' }); return; }
-        m.close(); toast('Booked ' + r.appointment.conf_no + (p.email ? '. Confirmation emailed.' : '.'));
+        keepSchedContact(p); m.close(); toast('Booked ' + r.appointment.conf_no + (p.email ? '. Confirmation emailed.' : '.'));
         S.team.date = r.appointment.local_date; if (S.view === 'board') await refreshBoard(); else if (S.view === 'calendar') await loadCal(); else go('board');
       } catch (e) { if (e.message !== 'signed_out') toast(e.message, true); } finally { busy(false); }
     };

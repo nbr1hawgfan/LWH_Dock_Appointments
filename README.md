@@ -10,6 +10,9 @@ Static PWA on GitHub Pages · data in Supabase (LWH Companion project, `appt_*`)
 - **Performance** tab: trucks, time at the door, on-time share, outbound map. Reads `appt_admin_board`; nothing new is stored.
 - Rollback: revert this commit. The two SQL functions can stay.
 
+## Scheduler contact info (v4.6.0)
+- Scheduler sign-ins: **Book a load** and **Book Several** start with the name, phone and email from the last booking on that device. **Clear** empties them. Kept in the browser only (`lwhappt_sched_contact`). Admin sign-ins start blank in Book a load, as before.
+
 ## How it fits together
 
 | Piece | Where | What it does |
